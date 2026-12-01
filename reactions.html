@@ -120,8 +120,8 @@ var VIEW = 'card';
 try { VIEW = localStorage.getItem('gekko_rp_view') || 'card'; } catch (e) {}
 if (VIEW !== 'calendar') VIEW = 'card';
 var CAL_CURSOR = null;
-var RP_SIZE = 30;
-try { RP_SIZE = parseInt(localStorage.getItem('gekko_rp_size') || '30', 10) || 30; } catch (e) {}
+var RP_SIZE = 10;
+try { RP_SIZE = parseInt(localStorage.getItem('gekko_rp_size') || '10', 10) || 10; } catch (e) {}
 var RP_PAGE = 1;
 try { RP_PAGE = parseInt(localStorage.getItem('gekko_rp_page') || '1', 10) || 1; } catch (e) {}
 
@@ -196,10 +196,7 @@ function render() {
     var i = start + k;
     apiGet({ action: 'postMedia', url: it.url }).then(function (m) {
       var el = document.getElementById('emb' + i);
-      if (el) {
-        el.innerHTML = embedHtml(m, it.url);
-        if (m) el.insertAdjacentHTML('afterbegin', '<span class="rbadge r' + rarityOf(m) + '">' + rarityOf(m) + '</span>');
-      }
+      if (el) el.innerHTML = embedHtml(m, it.url);
     }).catch(function () { /* リンク表示のまま */ });
   });
   try { localStorage.setItem('gekko_rp_page', String(RP_PAGE)); } catch (e) {}
@@ -428,7 +425,7 @@ document.getElementById('shuffleBtn').addEventListener('click', function () {
   var sel = document.getElementById('sizeSel');
   sel.value = String(RP_SIZE);
   sel.addEventListener('change', function () {
-    RP_SIZE = parseInt(this.value, 10) || 30;
+    RP_SIZE = parseInt(this.value, 10) || 10;
     try { localStorage.setItem('gekko_rp_size', String(RP_SIZE)); } catch (e) {}
     RP_PAGE = 1;
     render();

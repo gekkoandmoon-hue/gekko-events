@@ -64,7 +64,9 @@
   /* 日時ピッカー */
   .dtbtn { width:100%; text-align:left; padding:9px; border:1px solid #c9c9ce; background:#ffffff; border-radius:8px; color:#111111; font-size:14px; cursor:pointer; }
   .dtpanel { background:#ffffff; border:1px solid #dcdce0; border-radius:8px; padding:10px; margin-top:6px; }
-  .dtpanel .calhead { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .dtpanel .calhead { display:flex; flex-direction:column; gap:6px; margin-bottom:6px; }
+  .dtpanel .calhead .prow { display:flex; gap:6px; align-items:center; }
+  .dtpanel .calhead .prow button { flex:1; padding:6px 2px; font-size:12px; white-space:nowrap; }
   .dtpanel table { width:100%; border-collapse:collapse; }
   .dtpanel th { font-size:11px; color:#666666; padding:3px 0; }
   .dtpanel td { text-align:center; padding:2px 0; }
@@ -1368,10 +1370,14 @@ function renderPicker(key) {
   for (var mm = 1; mm <= 12; mm++) {
     monthOpts += '<option value="' + (mm - 1) + '"' + (mm - 1 === st.m ? ' selected' : '') + '>' + mm + '月</option>';
   }
-  var html = '<div class="calhead"><button type="button" onclick="moveMonth(\'' + key + '\',-1)">‹</button>' +
-    '<span><select style="width:auto;display:inline-block;" onchange="jumpMonth(\'' + key + '\',\'y\',this.value)">' + yearOpts + '</select>' +
-    '<select style="width:auto;display:inline-block;" onchange="jumpMonth(\'' + key + '\',\'m\',this.value)">' + monthOpts + '</select></span>' +
-    '<button type="button" onclick="moveMonth(\'' + key + '\',1)">›</button></div>';
+  var html = '<div class="calhead"><div class="prow">' +
+    '<button type="button" onclick="moveMonth(\'' + key + '\',-12)">« 前年</button>' +
+    '<button type="button" onclick="moveMonth(\'' + key + '\',-1)">‹ 前月</button>' +
+    '<button type="button" onclick="goToday(\'' + key + '\')">今月</button>' +
+    '<button type="button" onclick="moveMonth(\'' + key + '\',1)">翌月 ›</button>' +
+    '<button type="button" onclick="moveMonth(\'' + key + '\',12)">翌年 »</button></div>' +
+    '<div class="prow"><select style="flex:1;width:auto;" onchange="jumpMonth(\'' + key + '\',\'y\',this.value)">' + yearOpts + '</select>' +
+    '<select style="flex:1;width:auto;" onchange="jumpMonth(\'' + key + '\',\'m\',this.value)">' + monthOpts + '</select></div></div>';
   html += '<table><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>';
   var cell = 0;
   for (var i = 0; i < startDay; i++) { html += '<td></td>'; cell++; }
@@ -1394,6 +1400,12 @@ function moveMonth(key, delta) {
   var st = pickers[key];
   var d = new Date(st.y, st.m + delta, 1);
   st.y = d.getFullYear(); st.m = d.getMonth();
+  renderPicker(key);
+}
+function goToday(key) {
+  var st = pickers[key];
+  var t = new Date();
+  st.y = t.getFullYear(); st.m = t.getMonth();
   renderPicker(key);
 }
 function jumpMonth(key, which, v) {
