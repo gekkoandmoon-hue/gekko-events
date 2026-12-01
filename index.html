@@ -125,6 +125,8 @@
   .genre { display:inline-block; font-size:10px; padding:1px 6px; border-radius:999px; border:1px solid #117a65; color:#117a65; background:#e8f6f3; margin-right:4px; }
   .rolechk { display:inline-flex; align-items:center; gap:4px; font-size:13px; margin:2px 10px 2px 0; }
   .calnav { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
+  .calbtns { display:inline-flex; gap:8px; align-items:center; flex-wrap:nowrap; }
+  .caljump { display:inline-flex; gap:8px; align-items:center; }
   .calnav .ct { font-weight:700; font-size:15px; }
   .calnav select { font:inherit; font-size:14px; font-weight:700; padding:5px 6px; border:1px solid #dcdce0; border-radius:8px; background:#fff; }
   table.cal { width:100%; border-collapse:collapse; table-layout:fixed; }
@@ -1056,9 +1058,9 @@ function renderCalendar() {
   var yOpts = years.map(function(yy) { return '<option value="' + yy + '"' + (yy === y ? ' selected' : '') + '>' + yy + '年</option>'; }).join('');
   var mOpts = '';
   for (var mm = 0; mm < 12; mm++) mOpts += '<option value="' + mm + '"' + (mm === mo ? ' selected' : '') + '>' + (mm + 1) + '月</option>';
-  var html = '<div class="calnav"><button onclick="moveCal(-12)">« 前年</button><button onclick="moveCal(-1)">‹ 前月</button>' +
-    '<select id="calYearSel" onchange="jumpCal()">' + yOpts + '</select><select id="calMonthSel" onchange="jumpCal()">' + mOpts + '</select>' +
-    '<button onclick="moveCal(1)">翌月 ›</button><button onclick="moveCal(12)">翌年 »</button><button onclick="moveCal(0)">今月</button></div>';
+  var html = '<div class="calnav"><span class="calbtns"><button onclick="moveCal(-12)">« 前年</button><button onclick="moveCal(-1)">‹ 前月</button>' +
+    '<button onclick="moveCal(1)">翌月 ›</button><button onclick="moveCal(12)">翌年 »</button><button onclick="moveCal(0)">今月</button></span>' +
+    '<span class="caljump"><select id="calYearSel" onchange="jumpCal()">' + yOpts + '</select><select id="calMonthSel" onchange="jumpCal()">' + mOpts + '</select></span></div>';
   html += '<table class="cal"><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>';
   var cell = 0;
   for (var i = 0; i < startDay; i++) { html += '<td class="out"></td>'; cell++; }
