@@ -24,7 +24,18 @@
   .gbtns { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
   @keyframes gpop { 0% { transform: scale(.7) rotate(-2deg); opacity: 0; } 60% { transform: scale(1.04) rotate(1deg); opacity: 1; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
   .gpop { animation: gpop .45s ease-out; }
-  .embed { padding: 10px; }
+  .embed { padding: 10px; position: relative; }
+  .rbadge { position: absolute; top: 6px; left: 6px; z-index: 3; font-size: 11px; font-weight: 900; letter-spacing: .08em; padding: 2px 8px; border-radius: 999px; color: #fff; background: #999; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  .rbadge.rSSR { background: linear-gradient(90deg, #f6c453, #ff2e88, #6c3483, #f6c453); background-size: 200% 100%; animation: rshine 1.6s linear infinite; }
+  .rbadge.rSR { background: #6c3483; }
+  .rbadge.rR { background: #2471a3; }
+  .rbadge.rN { background: #999; }
+  .rarity { text-align: center; font-weight: 900; font-size: 30px; letter-spacing: .25em; margin: 2px 0 12px; color: #999; }
+  .rarity.rSSR { font-size: 40px; background: linear-gradient(90deg, #f6c453, #ff2e88, #6c3483, #f6c453); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: rshine 1.6s linear infinite; }
+  .rarity.rSR { color: #6c3483; }
+  .rarity.rR { color: #2471a3; }
+  @keyframes rshine { 0% { background-position: 0% 0; } 100% { background-position: 200% 0; } }
+  .card.ssr { border: 2px solid #f6c453; box-shadow: 0 0 22px rgba(246,196,83,.75); }
   .mtext { background: #f6f6f6; border-radius: 10px; padding: 8px 10px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; margin-bottom: 8px; }
   .mtext .who { font-weight: 700; margin-bottom: 2px; }
   .mtext .who span { color: #888; font-weight: 400; }
@@ -72,7 +83,7 @@
     <option value="30">30件</option>
   </select>
   <button class="primary" id="shuffleBtn">シャッフル</button>
-  <button class="primary" id="gachaBtn" style="background:#6c3483;border-color:#6c3483;">ガチャ</button>
+  <button class="primary" id="gachaBtn" style="background:#6c3483;border-color:#6c3483;">ガシャ</button>
 </header>
 <main>
   <div id="filternote" style="display:none;background:#fff;border:1px solid #ffd3e8;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:13px;"></div>
@@ -82,7 +93,7 @@
 </main>
 <div class="goverlay" id="gachaOverlay">
   <div class="gpanel">
-    <h2>反応ガチャ</h2>
+    <h2>反応ガシャ</h2>
     <div id="gachaSlot"></div>
     <div class="gbtns">
       <button class="primary" id="gachaAgain">もう1回引く</button>
@@ -137,6 +148,18 @@ function shuffleArr(a) {
   }
   return a;
 }
+function rarityOf(m) {
+  if (!m) return 'N';
+  if (m.kind === 'x') {
+    if (m.video) return 'SSR';
+    var n = (m.photos || []).length;
+    if (n >= 2) return 'SR';
+    if (n === 1) return 'R';
+    return 'N';
+  }
+  if (m.kind === 'ig') return 'SR';
+  return 'N';
+}
 function embedHtml(m, url) {
   if (!m) return '<a class="plink" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a>';
   if (m.kind === 'ig') return '<iframe class="igembed" src="' + esc(m.embedUrl) + '" loading="lazy"></iframe>';
@@ -173,7 +196,10 @@ function render() {
     var i = start + k;
     apiGet({ action: 'postMedia', url: it.url }).then(function (m) {
       var el = document.getElementById('emb' + i);
-      if (el) el.innerHTML = embedHtml(m, it.url);
+      if (el) {
+        el.innerHTML = embedHtml(m, it.url);
+        if (m) el.insertAdjacentHTML('afterbegin', '<span class="rbadge r' + rarityOf(m) + '">' + rarityOf(m) + '</span>');
+      }
     }).catch(function () { /* リンク表示のまま */ });
   });
   try { localStorage.setItem('gekko_rp_page', String(RP_PAGE)); } catch (e) {}
@@ -329,21 +355,31 @@ function gachaCardHtml(it) {
     '<div class="src">カードを押すと元のポストが開きます</div>' +
     '<a href="index.html#event=' + encodeURIComponent(it.ev.id) + '">このイベントを見る →</a></div></div>';
 }
+function revealGacha(it, m) {
+  var r = rarityOf(m);
+  var slot = document.getElementById('gachaSlot');
+  slot.innerHTML = '<div class="rarity r' + r + '">' + r + '</div>' + gachaCardHtml(it);
+  var emb = document.getElementById('gachaEmb');
+  if (emb) {
+    emb.innerHTML = embedHtml(m, it.url);
+    if (m) emb.insertAdjacentHTML('afterbegin', '<span class="rbadge r' + r + '">' + r + '</span>');
+  }
+  var card = slot.querySelector('.card');
+  if (r === 'SSR') card.classList.add('ssr');
+  card.addEventListener('click', function (e) {
+    if (e.target.closest('a, button, video, iframe')) return;
+    window.open(it.url, '_blank', 'noopener');
+  });
+}
 function drawGacha() {
   var pool = ITEMS.length ? ITEMS : ALL_ITEMS;
   var slot = document.getElementById('gachaSlot');
   if (!pool.length) { slot.innerHTML = '<div class="msg">まだ反応が登録されていません</div>'; return; }
   var it = pool[Math.floor(Math.random() * pool.length)];
-  slot.innerHTML = gachaCardHtml(it);
-  var card = slot.querySelector('.card');
-  card.addEventListener('click', function (e) {
-    if (e.target.closest('a, button, video, iframe')) return;
-    window.open(it.url, '_blank', 'noopener');
-  });
+  slot.innerHTML = '<div class="msg">ガシャを回しています…</div>';
   apiGet({ action: 'postMedia', url: it.url }).then(function (m) {
-    var el = document.getElementById('gachaEmb');
-    if (el) el.innerHTML = embedHtml(m, it.url);
-  }).catch(function () { /* リンク表示のまま */ });
+    revealGacha(it, m);
+  }).catch(function () { revealGacha(it, null); });
 }
 document.getElementById('gachaBtn').addEventListener('click', function () {
   document.getElementById('gachaOverlay').classList.add('open');
