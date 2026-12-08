@@ -186,7 +186,7 @@
 </style>
 </head>
 <body>
-<header style="display:flex;justify-content:space-between;align-items:center;"><h1>出演イベント登録<span class="appver">v2026.1208.2</span></h1><div style="display:flex;gap:8px;align-items:center;"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button onclick="openSummary()">まとめ告知</button><button onclick="doForceRefresh()">強制更新</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
+<header style="display:flex;justify-content:space-between;align-items:center;"><h1>出演イベント登録<span class="appver">v2026.1208.3</span></h1><div style="display:flex;gap:8px;align-items:center;"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button onclick="openSummary()">まとめ告知</button><button onclick="doForceRefresh()">強制更新</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
 <main>
  <div class="toolbar">
   <input id="searchBox" type="search" placeholder="検索：年・年月日・イベント名・会場・ハッシュタグ">
@@ -324,12 +324,16 @@
   </div>
   <p class="note" id="sumCount" style="margin:8px 0 0;"></p>
   <canvas id="sumCanvas" width="1080" height="1350" style="width:100%;height:auto;display:block;margin-top:8px;border:1px solid #e4e4e7;border-radius:8px;background:#fcfcfa;"></canvas>
+  <div class="row" style="align-items:center;">
+    <label style="margin:0;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="sumFlyers" checked> フライヤーも含める</label>
+    <span class="note" id="sumFlyerNote"></span>
+  </div>
   <div class="row">
     <button type="button" onclick="shareSummaryWithImage()">画像つきで共有</button>
     <button type="button" onclick="shareSummaryToX()">Xで投稿（本文入り）</button>
   </div>
   <p class="note" id="sumShareStatus" style="margin:2px 0 0;"></p>
-  <p class="note" style="margin:2px 0 0;">注記：PCのブラウザからは画像を直接添付できないため、Xは本文のみ入力されます（画像はダウンロードされるので手動で添付してください）。スマホの「画像つきで共有」が一番近い形です。</p>
+  <p class="note" style="margin:2px 0 0;">注記：PCのブラウザからは画像を直接添付できないため、Xは本文のみ入力されます（まとめ画像とフライヤーはダウンロードされるので手動で添付してください）。スマホの「画像つきで共有」が一番近い形です。</p>
   <div class="row">
     <button type="button" class="primary" onclick="downloadSummary()">画像をダウンロード</button>
   </div>
@@ -2214,6 +2218,8 @@ function renderSummary() {
   var note = '全' + rows.length + '件（詳細表示 ' + pub + '件／？？？ ' + (rows.length - pub) + '件）';
   if (!ALL_EVENTS) note += ' ※全件データ読み込み前のため、表示中ページのデータで生成しています';
   $('sumCount').textContent = note;
+  var fn = sumFlyerTargets_().length;
+  $('sumFlyerNote').textContent = fn ? '公開イベントのフライヤー ' + fn + '枚（まとめ画像と合わせて全' + (fn + 1) + '枚）' : '期間内にフライヤー登録済みの公開イベントはありません';
 }
 function sumFileName_() {
   return 'schedule_' + $('sumFrom').value.replace('-', '') + '_' + $('sumTo').value.replace('-', '') + '.png';
@@ -2226,6 +2232,13 @@ function downloadSummary() {
     var a = document.createElement('a');
     a.href = cv.toDataURL('image/png'); a.download = sumFileName_();
     document.body.appendChild(a); a.click(); a.remove();
+  }
+  if (sumIncludeFlyers_()) {
+    sumFetchFlyers_(function(res) {
+      if (!res.total) return;
+      sumDownloadFiles_(res.files);
+      sumAppendStatus_(sumFlyerResultNote_(res, 'ダウンロード'));
+    });
   }
 }
 function copySummaryText() {
@@ -2251,6 +2264,85 @@ function sumCanvasBlob_(cb) {
     cb(new Blob([arr], { type: 'image/png' }));
   } catch (e) { cb(null); }
 }
+function sumAppendStatus_(msg) {
+  if (!msg) return;
+  var el = $('sumShareStatus');
+  if (!el) return;
+  el.textContent = el.textContent ? el.textContent + ' ' + msg : msg;
+}
+function sumIncludeFlyers_() {
+  var c = $('sumFlyers');
+  return !!(c && c.checked);
+}
+// 期間内の公開行（公開済み・正式決定）のフライヤーだけを日時順に集める。仮押さえ行は絶対に含めない
+function sumFlyerTargets_() {
+  var out = [];
+  summaryRows_().forEach(function(ev) {
+    if (!SUM_PUBLIC[ev.status]) return;
+    var s = new Date(ev.start);
+    if (isNaN(s.getTime())) return;
+    var ds = s.getFullYear() + sumPad_(s.getMonth() + 1) + sumPad_(s.getDate());
+    flyerIdsClient(ev).forEach(function(fid, i) {
+      out.push({ fid: fid, base: 'flyer_' + ds + '_' + (i + 1) });
+    });
+  });
+  return out;
+}
+function sumExt_(mime) {
+  return mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : mime === 'image/gif' ? 'gif' : 'jpg';
+}
+function sumFlyerFile_(blob, mime, base) {
+  try { return new File([blob], base + '.' + sumExt_(mime), { type: mime }); } catch (e) { return null; }
+}
+// 1枚取得: まず Drive サムネイルを直接 fetch し、CORS 等で失敗したら Worker API（base64）経由に切り替える
+function sumFetchFlyer_(t, cb) {
+  var done = false;
+  var finish = function(f) { if (!done) { done = true; cb(f); } };
+  var viaApi = function() {
+    apiCall_('image', { id: t.fid }).then(function(j) {
+      if (!j || !j.ok || !j.base64) { finish(null); return; }
+      try {
+        var bin = atob(j.base64);
+        var arr = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        var mime = j.mime || 'image/jpeg';
+        finish(sumFlyerFile_(new Blob([arr], { type: mime }), mime, t.base));
+      } catch (e) { finish(null); }
+    }).catch(function() { finish(null); });
+  };
+  try {
+    fetch(imgUrl(t.fid, 1600)).then(function(r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.blob();
+    }).then(function(b) {
+      if (!b || !b.size) throw new Error('empty');
+      finish(sumFlyerFile_(b, b.type || 'image/jpeg', t.base));
+    }).catch(viaApi);
+  } catch (e) { viaApi(); }
+}
+// 全フライヤーを並行取得し、登録順を保った File 配列と成功/失敗件数を返す
+function sumFetchFlyers_(cb) {
+  var targets = sumFlyerTargets_();
+  if (!targets.length) { cb({ files: [], total: 0, ok: 0 }); return; }
+  var slots = new Array(targets.length), done = 0, ok = 0;
+  targets.forEach(function(t, i) {
+    sumFetchFlyer_(t, function(f) {
+      if (f) { slots[i] = f; ok++; }
+      if (++done === targets.length) {
+        cb({ files: slots.filter(function(x) { return !!x; }), total: targets.length, ok: ok });
+      }
+    });
+  });
+}
+function sumFlyerResultNote_(res, verb) {
+  if (!res || !res.total) return '';
+  if (res.ok === res.total) return 'フライヤー' + res.total + '枚中' + res.ok + '枚を' + verb + 'しました。';
+  return 'フライヤー' + res.total + '枚中' + res.ok + '枚を' + verb + 'しました（' + (res.total - res.ok) + '枚は取得できませんでした）。';
+}
+function sumDownloadFiles_(files) {
+  // 複数ファイルはブラウザに弾かれないよう少し間隔をあけて順番に落とす
+  files.forEach(function(f, i) { setTimeout(function() { downloadFile(f); }, 350 * (i + 1)); });
+}
 function shareSummaryFallback_() {
   // 共有シートが使えない環境向け: 画像ダウンロード＋本文コピー＋Instagramを開く
   window.open('https://www.instagram.com/', '_blank', 'noopener');
@@ -2266,17 +2358,38 @@ function shareSummaryWithImage() {
     if (!blob) { sumShareStatus_('画像の取得に失敗しました。「画像をダウンロード」をお試しください。'); return; }
     var file = null;
     try { file = new File([blob], sumFileName_(), { type: 'image/png' }); } catch (e) { file = null; }
-    var ok = false;
-    if (file) { try { ok = navigator.canShare({ files: [file] }); } catch (e) { ok = false; } }
-    if (!ok) { shareSummaryFallback_(); return; }
-    try {
-      navigator.share({ files: [file], text: text }).then(function() {
-        sumShareStatus_('共有しました。');
-      }).catch(function(err) {
-        // ユーザーのキャンセル（AbortError）等は静かに扱う
-        if (err && err.name !== 'AbortError') sumShareStatus_('共有できませんでした。');
+    if (!file) { shareSummaryFallback_(); return; }
+    var doShare = function(files, flyerRes) {
+      var ok = false;
+      try { ok = navigator.canShare({ files: files }); } catch (e) { ok = false; }
+      if (!ok) {
+        // フライヤー込みで共有できない環境では、まとめ画像だけで共有を試みる
+        if (files.length > 1) { doShare([file], flyerRes); return; }
+        shareSummaryFallback_(); return;
+      }
+      try {
+        navigator.share({ files: files, text: text }).then(function() {
+          var msg = '共有しました。';
+          if (flyerRes && flyerRes.total) {
+            if (files.length > 1 || flyerRes.ok === 0) msg += ' ' + sumFlyerResultNote_(flyerRes, '含めて共有');
+            else msg += '（フライヤーはこの環境では添付できませんでした）';
+          }
+          sumShareStatus_(msg);
+        }).catch(function(err) {
+          // ユーザーのキャンセル（AbortError）等は静かに扱う
+          if (err && err.name !== 'AbortError') sumShareStatus_('共有できませんでした。');
+        });
+      } catch (e) { /* 共有に失敗しても既存の動作は壊さない */ }
+    };
+    if (sumIncludeFlyers_()) {
+      sumShareStatus_('フライヤーを取得しています…');
+      sumFetchFlyers_(function(res) {
+        sumShareStatus_('');
+        doShare([file].concat(res.files), res);
       });
-    } catch (e) { /* 共有に失敗しても既存の動作は壊さない */ }
+    } else {
+      doShare([file], null);
+    }
   });
 }
 function shareSummaryToX() {
