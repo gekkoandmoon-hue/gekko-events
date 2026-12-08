@@ -186,7 +186,7 @@
 </style>
 </head>
 <body>
-<header style="display:flex;justify-content:space-between;align-items:center;"><h1>出演イベント登録<span class="appver">v2026.1208.1</span></h1><div style="display:flex;gap:8px;align-items:center;"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button onclick="openSummary()">まとめ告知</button><button onclick="doForceRefresh()">強制更新</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
+<header style="display:flex;justify-content:space-between;align-items:center;"><h1>出演イベント登録<span class="appver">v2026.1208.2</span></h1><div style="display:flex;gap:8px;align-items:center;"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button onclick="openSummary()">まとめ告知</button><button onclick="doForceRefresh()">強制更新</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
 <main>
  <div class="toolbar">
   <input id="searchBox" type="search" placeholder="検索：年・年月日・イベント名・会場・ハッシュタグ">
@@ -324,6 +324,12 @@
   </div>
   <p class="note" id="sumCount" style="margin:8px 0 0;"></p>
   <canvas id="sumCanvas" width="1080" height="1350" style="width:100%;height:auto;display:block;margin-top:8px;border:1px solid #e4e4e7;border-radius:8px;background:#fcfcfa;"></canvas>
+  <div class="row">
+    <button type="button" onclick="shareSummaryWithImage()">画像つきで共有</button>
+    <button type="button" onclick="shareSummaryToX()">Xで投稿（本文入り）</button>
+  </div>
+  <p class="note" id="sumShareStatus" style="margin:2px 0 0;"></p>
+  <p class="note" style="margin:2px 0 0;">注記：PCのブラウザからは画像を直接添付できないため、Xは本文のみ入力されます（画像はダウンロードされるので手動で添付してください）。スマホの「画像つきで共有」が一番近い形です。</p>
   <div class="row">
     <button type="button" class="primary" onclick="downloadSummary()">画像をダウンロード</button>
   </div>
@@ -2203,6 +2209,7 @@ function renderSummary() {
   var rows = summaryRows_();
   drawSummaryCanvas_(rows);
   $('sumText').value = buildSummaryText_(rows);
+  sumShareStatus_('');
   var pub = rows.filter(function(ev) { return SUM_PUBLIC[ev.status]; }).length;
   var note = '全' + rows.length + '件（詳細表示 ' + pub + '件／？？？ ' + (rows.length - pub) + '件）';
   if (!ALL_EVENTS) note += ' ※全件データ読み込み前のため、表示中ページのデータで生成しています';
@@ -2229,6 +2236,57 @@ function copySummaryText() {
       ta.select(); document.execCommand('copy'); done();
     });
   } else { ta.select(); document.execCommand('copy'); done(); }
+}
+function sumShareStatus_(msg) {
+  var el = $('sumShareStatus');
+  if (el) el.textContent = msg || '';
+}
+function sumCanvasBlob_(cb) {
+  var cv = $('sumCanvas');
+  if (cv.toBlob) { cv.toBlob(function(b) { cb(b); }, 'image/png'); return; }
+  try {
+    var bin = atob(cv.toDataURL('image/png').split(',')[1]);
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    cb(new Blob([arr], { type: 'image/png' }));
+  } catch (e) { cb(null); }
+}
+function shareSummaryFallback_() {
+  // 共有シートが使えない環境向け: 画像ダウンロード＋本文コピー＋Instagramを開く
+  window.open('https://www.instagram.com/', '_blank', 'noopener');
+  downloadSummary();
+  copySummaryText();
+  sumShareStatus_('この環境では共有シートが使えないため、画像をダウンロードし、本文をコピーして、Instagramを開きました。');
+}
+function shareSummaryWithImage() {
+  var text = $('sumText').value || '';
+  sumShareStatus_('');
+  if (!(navigator.share && navigator.canShare)) { shareSummaryFallback_(); return; }
+  sumCanvasBlob_(function(blob) {
+    if (!blob) { sumShareStatus_('画像の取得に失敗しました。「画像をダウンロード」をお試しください。'); return; }
+    var file = null;
+    try { file = new File([blob], sumFileName_(), { type: 'image/png' }); } catch (e) { file = null; }
+    var ok = false;
+    if (file) { try { ok = navigator.canShare({ files: [file] }); } catch (e) { ok = false; } }
+    if (!ok) { shareSummaryFallback_(); return; }
+    try {
+      navigator.share({ files: [file], text: text }).then(function() {
+        sumShareStatus_('共有しました。');
+      }).catch(function(err) {
+        // ユーザーのキャンセル（AbortError）等は静かに扱う
+        if (err && err.name !== 'AbortError') sumShareStatus_('共有できませんでした。');
+      });
+    } catch (e) { /* 共有に失敗しても既存の動作は壊さない */ }
+  });
+}
+function shareSummaryToX() {
+  var text = $('sumText').value || '';
+  sumShareStatus_('');
+  // 本文のみ入力済みの投稿画面を開く（画像はWebからは添付できない）
+  window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(text), '_blank', 'noopener,width=600,height=540');
+  // PCでは手動で添付してもらうため、画像もあわせてダウンロードしておく
+  downloadSummary();
+  sumShareStatus_('Xの投稿画面を開きました（本文のみ入力済み）。画像もダウンロードしたので、投稿画面で添付してください。');
 }
 
 (function restoreUi_() {
