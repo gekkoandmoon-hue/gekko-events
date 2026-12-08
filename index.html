@@ -186,7 +186,7 @@
 </style>
 </head>
 <body>
-<header style="display:flex;justify-content:space-between;align-items:center;"><h1>出演イベント登録<span class="appver">v2026.1207.2</span></h1><div style="display:flex;gap:8px;align-items:center;"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button onclick="doForceRefresh()">強制更新</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
+<header style="display:flex;justify-content:space-between;align-items:center;"><h1>出演イベント登録<span class="appver">v2026.1208.1</span></h1><div style="display:flex;gap:8px;align-items:center;"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button onclick="openSummary()">まとめ告知</button><button onclick="doForceRefresh()">強制更新</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
 <main>
  <div class="toolbar">
   <input id="searchBox" type="search" placeholder="検索：年・年月日・イベント名・会場・ハッシュタグ">
@@ -311,6 +311,28 @@
       <button type="button" id="deleteBtn" style="display:none;">削除</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="sumDlg">
+  <h3 style="margin:4px 0 0;">まとめ告知ジェネレータ</h3>
+  <p class="note" style="margin:6px 0 0;">公開済み・正式決定は詳細を表示し、仮押さえは日付と「？？？」だけ表示します（タイトル・会場は出しません）。</p>
+  <label>期間（開始月 〜 終了月）</label>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <input type="month" id="sumFrom" style="flex:1;width:auto;" onchange="renderSummary()">
+    <span>〜</span>
+    <input type="month" id="sumTo" style="flex:1;width:auto;" onchange="renderSummary()">
+  </div>
+  <p class="note" id="sumCount" style="margin:8px 0 0;"></p>
+  <canvas id="sumCanvas" width="1080" height="1350" style="width:100%;height:auto;display:block;margin-top:8px;border:1px solid #e4e4e7;border-radius:8px;background:#fcfcfa;"></canvas>
+  <div class="row">
+    <button type="button" class="primary" onclick="downloadSummary()">画像をダウンロード</button>
+  </div>
+  <label>本文テキスト</label>
+  <textarea id="sumText" readonly rows="12"></textarea>
+  <div class="row">
+    <button type="button" onclick="copySummaryText()">本文をコピー</button>
+    <button type="button" onclick="document.getElementById('sumDlg').close()">閉じる</button>
+  </div>
 </dialog>
 
 <script>
@@ -2008,6 +2030,205 @@ function shareInstagram(id) {
     };
     if (cached && cached.file) startShare(cached.file); else fetchShareFile(ev, startShare);
   });
+}
+
+// ---------- まとめ告知ジェネレータ ----------
+var SUM_PUBLIC = { '公開済み': true, '正式決定': true };
+function sumPad_(n) { return (n < 10 ? '0' : '') + n; }
+function sumMonthValue_(d) { return d.getFullYear() + '-' + sumPad_(d.getMonth() + 1); }
+function openSummary() {
+  var now = new Date();
+  if (!$('sumFrom').value) $('sumFrom').value = sumMonthValue_(now);
+  if (!$('sumTo').value) $('sumTo').value = sumMonthValue_(new Date(now.getFullYear(), now.getMonth() + 2, 1));
+  $('sumDlg').showModal();
+  renderSummary();
+  if (!ALL_EVENTS) {
+    // 全件キャッシュがまだ無い場合だけ、ページ標準の全件読み込みを流して揃える
+    loadAll();
+    var tries = 0;
+    var iv = setInterval(function() {
+      tries++;
+      if (ALL_EVENTS || tries > 20) { clearInterval(iv); if (ALL_EVENTS) renderSummary(); }
+    }, 500);
+  }
+}
+function summaryRows_() {
+  var f = $('sumFrom').value, t = $('sumTo').value;
+  if (!f || !t) return [];
+  var fp = f.split('-'), tp = t.split('-');
+  var from = new Date(+fp[0], +fp[1] - 1, 1);
+  var to = new Date(+tp[0], +tp[1], 0, 23, 59, 59);
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  if (from < today) from = today;
+  var src = (ALL_EVENTS && ALL_EVENTS.length) ? ALL_EVENTS : (typeof EVENTS !== 'undefined' ? EVENTS : []);
+  return src.filter(function(ev) {
+    var s = new Date(ev.start);
+    return !isNaN(s.getTime()) && s >= from && s <= to;
+  }).sort(function(a, b) { return new Date(a.start) - new Date(b.start); });
+}
+function sumTimeRange_(ev) {
+  if (isTimeUnknown(ev)) return '';
+  var s = new Date(ev.start), e = new Date(ev.end);
+  var out = sumPad_(s.getHours()) + ':' + sumPad_(s.getMinutes());
+  if (!isNaN(e.getTime())) out += '-' + sumPad_(e.getHours()) + ':' + sumPad_(e.getMinutes());
+  return out;
+}
+function sumRoles_(ev) { return parseTags(ev.tags).join('・'); }
+function buildSummaryText_(rows) {
+  var f = $('sumFrom').value.split('-'), t = $('sumTo').value.split('-');
+  var head = '【出演予定】' + (+f[0]) + '年' + (+f[1]) + '月〜' + (+t[0]) + '年' + (+t[1]) + '月';
+  var wd = ['日', '月', '火', '水', '木', '金', '土'];
+  var blocks = rows.map(function(ev) {
+    var s = new Date(ev.start);
+    var dateLine = (s.getMonth() + 1) + '/' + s.getDate() + '（' + wd[s.getDay()] + '）';
+    if (!SUM_PUBLIC[ev.status]) return dateLine + '???';
+    var lines = [dateLine + sumTimeRange_(ev), ev.title || ''];
+    var venueLine = '';
+    if (ev.venue) venueLine = '📍' + ev.venue;
+    var roles = sumRoles_(ev);
+    if (roles) venueLine += '（' + roles + '）';
+    if (venueLine) lines.push(venueLine);
+    if (ev.hashtags) lines.push(ev.hashtags);
+    return lines.join('\n');
+  });
+  return head + (blocks.length ? '\n\n' + blocks.join('\n\n') : '');
+}
+function sumFont_(size, bold) {
+  return (bold ? '700 ' : '400 ') + size + 'px "Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif';
+}
+function sumWrap_(ctx, text, maxW) {
+  var NO_BREAK = '、。,）」』ー〜・';
+  var lines = [], cur = '';
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (ctx.measureText(cur + ch).width <= maxW || NO_BREAK.indexOf(ch) >= 0) cur += ch;
+    else { if (cur) lines.push(cur); cur = ch; }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+function sumFitTitle_(ctx, text, maxW) {
+  var size = 48;
+  while (size > 28) {
+    ctx.font = sumFont_(size, true);
+    if (ctx.measureText(text).width <= maxW) return { size: size, lines: [text] };
+    size -= 2;
+  }
+  ctx.font = sumFont_(28, true);
+  return { size: 28, lines: sumWrap_(ctx, text, maxW).slice(0, 2) };
+}
+function drawSummaryCanvas_(rows) {
+  var cv = $('sumCanvas'), ctx = cv.getContext('2d');
+  var W = 1080;
+  var BG = '#FCFCFA', INK = '#16161A', SUB = '#696970', DIM = '#A8A8AF',
+      LINE = '#E4E4E0', ACC = '#84CC16', DEEP = '#5E9C08', PALE = '#E9F6CD';
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, W, 1350);
+  ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  // 右上の淡い黄緑の斜線装飾
+  ctx.strokeStyle = PALE; ctx.lineWidth = 10;
+  for (var i = 0; i < 7; i++) {
+    var x = 700 + i * 55;
+    ctx.beginPath(); ctx.moveTo(x, -40); ctx.lineTo(x - 260, 300); ctx.stroke();
+  }
+  // 期間ラベル (右上)
+  var fp = $('sumFrom').value.split('-'), tp = $('sumTo').value.split('-');
+  var period = fp[0] + '.' + fp[1] + ' — ' + tp[0] + '.' + tp[1];
+  ctx.font = sumFont_(34, true); ctx.fillStyle = DEEP; ctx.textAlign = 'right';
+  ctx.fillText(period, W - 72, 92);
+  var periodW = ctx.measureText(period).width;
+  ctx.textAlign = 'left';
+  // ヘッダータイトル (期間ラベルとぶつかる場合は縮小)
+  var title = 'gekko DJ VJ出演予定';
+  var tsize = 52;
+  ctx.font = sumFont_(tsize, true);
+  var maxTitleW = W - 144 - periodW - 40;
+  while (tsize > 30 && ctx.measureText(title).width > maxTitleW) { tsize -= 2; ctx.font = sumFont_(tsize, true); }
+  ctx.fillStyle = INK;
+  ctx.fillText(title, 72, 84);
+  ctx.fillStyle = ACC; ctx.fillRect(72, 150, 168, 12);
+  ctx.font = sumFont_(26, false); ctx.fillStyle = SUB;
+  ctx.fillText('UPCOMING SCHEDULE', 74, 176);
+  // イベント行
+  var DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  var TITLE_X = 300, y = 268;
+  rows.forEach(function(ev) {
+    var s = new Date(ev.start);
+    var dateLabel = sumPad_(s.getMonth() + 1) + '.' + sumPad_(s.getDate());
+    ctx.strokeStyle = LINE; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(72, y); ctx.lineTo(W - 72, y); ctx.stroke();
+    y += 30;
+    ctx.font = sumFont_(52, true);
+    var dateW = ctx.measureText(dateLabel).width;
+    if (!SUM_PUBLIC[ev.status]) {
+      // 仮押さえ等: 日付と？？？だけ (タイトル・会場・時間・ハッシュタグは出さない)
+      ctx.fillStyle = DIM;
+      ctx.fillText(dateLabel, 72, y);
+      ctx.font = sumFont_(25, true);
+      ctx.fillText(DOW[s.getDay()], 72 + dateW + 16, y + 24);
+      ctx.font = sumFont_(50, true); ctx.fillStyle = SUB;
+      ctx.fillText('？？？', TITLE_X, y + 2);
+      ctx.font = sumFont_(24, false); ctx.fillStyle = DIM;
+      ctx.fillText('TBA', TITLE_X + 2, y + 72);
+      y += 126;
+      return;
+    }
+    ctx.fillStyle = INK;
+    ctx.fillText(dateLabel, 72, y);
+    ctx.font = sumFont_(25, true); ctx.fillStyle = DEEP;
+    ctx.fillText(DOW[s.getDay()], 72 + dateW + 16, y + 24);
+    var fit = sumFitTitle_(ctx, ev.title || '', W - TITLE_X - 64);
+    ctx.font = sumFont_(fit.size, true); ctx.fillStyle = INK;
+    var ty = y;
+    fit.lines.forEach(function(ln) { ctx.fillText(ln, TITLE_X, ty); ty += Math.round(fit.size * 1.25); });
+    var parts = [];
+    var tr = sumTimeRange_(ev);
+    if (tr) parts.push(tr);
+    if (ev.venue) parts.push(ev.venue);
+    var roles = sumRoles_(ev);
+    if (roles) parts.push(roles);
+    ctx.font = sumFont_(29, false); ctx.fillStyle = SUB;
+    ctx.fillText(parts.join(' ｜ '), TITLE_X, ty + 2);
+    ty += 44;
+    if (ev.hashtags) {
+      ctx.font = sumFont_(29, true); ctx.fillStyle = DEEP;
+      ctx.fillText(ev.hashtags, TITLE_X, ty + 2);
+      ty += 44;
+    }
+    y = Math.max(y + 126, ty + 14);
+  });
+  ctx.strokeStyle = LINE; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(72, y + 6); ctx.lineTo(W - 72, y + 6); ctx.stroke();
+}
+function renderSummary() {
+  var rows = summaryRows_();
+  drawSummaryCanvas_(rows);
+  $('sumText').value = buildSummaryText_(rows);
+  var pub = rows.filter(function(ev) { return SUM_PUBLIC[ev.status]; }).length;
+  var note = '全' + rows.length + '件（詳細表示 ' + pub + '件／？？？ ' + (rows.length - pub) + '件）';
+  if (!ALL_EVENTS) note += ' ※全件データ読み込み前のため、表示中ページのデータで生成しています';
+  $('sumCount').textContent = note;
+}
+function sumFileName_() {
+  return 'schedule_' + $('sumFrom').value.replace('-', '') + '_' + $('sumTo').value.replace('-', '') + '.png';
+}
+function downloadSummary() {
+  var cv = $('sumCanvas');
+  if (cv.toBlob) {
+    cv.toBlob(function(b) { if (b) downloadFile(new File([b], sumFileName_(), { type: 'image/png' })); }, 'image/png');
+  } else {
+    var a = document.createElement('a');
+    a.href = cv.toDataURL('image/png'); a.download = sumFileName_();
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+}
+function copySummaryText() {
+  var ta = $('sumText');
+  var done = function() { toast('本文をコピーしました'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(ta.value).then(done).catch(function() {
+      ta.select(); document.execCommand('copy'); done();
+    });
+  } else { ta.select(); document.execCommand('copy'); done(); }
 }
 
 (function restoreUi_() {
