@@ -6,20 +6,27 @@
 <title>みんなの反応 | gekko</title>
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, "Hiragino Kaku Gothic ProN", sans-serif; background: #fafafa; color: #222; }
-  header { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid #e5e5e5; padding: 12px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  body { margin: 0; font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #191919; background:
+      radial-gradient(900px 480px at 88% -80px, rgba(255,46,136,.14), rgba(255,46,136,0) 60%),
+      radial-gradient(760px 420px at -10% 12%, rgba(163,230,53,.16), rgba(163,230,53,0) 60%),
+      linear-gradient(180deg,#FDFDF9 0%,#FBF6F8 55%,#FCFCFA 100%);
+    background-attachment: fixed; }
+  header { position: sticky; top: 0; z-index: 10; background: rgba(252,252,250,.8); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); box-shadow: 0 8px 28px rgba(25,25,25,.06); padding: 14px 18px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(90deg,#FF2E88,#FF7AB8 45%,#A3E635 85%,rgba(163,230,53,0)); }
   header h1 { font-size: 18px; margin: 0; }
   header .sub { color: #888; font-size: 12px; }
-  button { font: inherit; cursor: pointer; border: 1px solid #ddd; background: #fff; border-radius: 999px; padding: 7px 16px; }
-  button.primary { background: #FF2E88; border-color: #FF2E88; color: #fff; font-weight: 700; }
+  button { font: inherit; cursor: pointer; border: 1px solid rgba(25,25,25,.12); background: #fff; border-radius: 999px; padding: 7px 16px; box-shadow: 0 2px 8px rgba(25,25,25,.05); transition: transform .15s ease, box-shadow .15s ease, filter .15s ease; }
+  @media (hover:hover) { button:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(25,25,25,.1); } }
+  button:active { transform: scale(.98); }
+  button.primary { background: linear-gradient(135deg,#FF5CA8,#FF2E88 55%,#D81B6E); border-color: transparent; color: #fff; font-weight: 800; box-shadow: 0 10px 24px rgba(255,46,136,.4); }
   main { max-width: 1500px; margin: 0 auto; padding: 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-  .card { background: #fff; border: 1px solid #e5e5e5; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; cursor: pointer; }
-  .card:hover { border-color: #FF2E88; }
+  .card { background: #fff; border: 1px solid rgba(25,25,25,.06); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; cursor: pointer; box-shadow: 0 10px 30px rgba(25,25,25,.08),0 2px 6px rgba(25,25,25,.05); transition: transform .18s ease, box-shadow .18s ease; }
+  @media (hover:hover) { .card:hover { transform: translateY(-3px); box-shadow: 0 18px 44px rgba(255,46,136,.16),0 6px 14px rgba(25,25,25,.08); } }
   .src { font-size: 11px; color: #999; margin-top: 6px; }
   .goverlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 50; display: none; align-items: center; justify-content: center; padding: 16px; }
   .goverlay.open { display: flex; }
-  .gpanel { background: #fafafa; border-radius: 16px; max-width: 560px; width: 100%; max-height: 92vh; overflow: auto; padding: 18px; }
+  .gpanel { background: linear-gradient(180deg,#FFFFFF,#FBF6F8); border-radius: 18px; max-width: 560px; width: 100%; max-height: 92vh; overflow: auto; padding: 20px; box-shadow: 0 24px 64px rgba(25,25,25,.3); }
   .gpanel h2 { margin: 0 0 12px; font-size: 17px; text-align: center; }
   .gbtns { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
   @keyframes gpop { 0% { transform: scale(.7) rotate(-2deg); opacity: 0; } 60% { transform: scale(1.04) rotate(1deg); opacity: 1; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
@@ -48,13 +55,13 @@
   .evinfo { border-top: 1px solid #eee; padding: 10px 12px; margin-top: auto; }
   .evinfo .t { font-weight: 700; font-size: 14px; }
   .evinfo .d { color: #666; font-size: 12px; margin-top: 2px; }
-  .role { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid #6c3483; color: #6c3483; background: #f5eef8; margin: 4px 4px 0 0; }
-  .genre { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid #117a65; color: #117a65; background: #e8f6f3; margin: 4px 4px 0 0; }
+  .role { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid #191919; color: #191919; background: #FCFCFA; margin: 4px 4px 0 0; }
+  .genre { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid #5E9C08; color: #5E9C08; background: #F4FBEA; margin: 4px 4px 0 0; }
   .evinfo a { display: inline-block; margin-top: 6px; font-size: 12px; color: #FF2E88; text-decoration: none; font-weight: 700; }
   .msg { text-align: center; color: #888; padding: 40px 0; }
-  .seg { display: inline-flex; border: 1px solid #ddd; border-radius: 999px; overflow: hidden; }
+  .seg { display: inline-flex; border: 1px solid rgba(25,25,25,.1); border-radius: 999px; overflow: hidden; background: rgba(255,255,255,.85); box-shadow: 0 4px 14px rgba(25,25,25,.06); }
   .seg button { border: none; border-radius: 0; }
-  .seg button.on { background: #FF2E88; color: #fff; font-weight: 700; }
+  .seg button.on { background: linear-gradient(135deg,#33332F,#121211); color: #fff; font-weight: 700; box-shadow: 0 6px 16px rgba(25,25,25,.22); }
   .calnav { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
   .calnav .ct { font-weight: 700; font-size: 15px; }
   table.cal { width: 100%; border-collapse: collapse; table-layout: fixed; background: #fff; }
