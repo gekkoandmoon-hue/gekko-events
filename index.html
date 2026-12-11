@@ -266,7 +266,7 @@
 </style>
 </head>
 <body>
-<header class="appheader"><h1>出演イベント登録<span class="appver">v2026.1211.1</span></h1><div class="hbtns"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button class="accent" onclick="openSummary()">まとめ告知</button><button onclick="doForceRefresh()">強制更新</button><button onclick="doResetPassword()">パスワード再入力</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
+<header class="appheader"><h1>出演イベント登録<span class="appver">v2026.1212.1</span></h1><div class="hbtns"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button class="accent" onclick="openSummary()">まとめ告知</button><button onclick="doForceRefresh()">強制更新</button><button onclick="doResetPassword()">パスワード再入力</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
 <main>
  <div class="toolbar">
   <input id="searchBox" type="search" placeholder="検索：年・年月日・イベント名・会場・ハッシュタグ">
@@ -429,11 +429,21 @@
 // 静的フロントエンド用トランスポート: google.script.run の呼び出しを Worker 経由のAPIに変換する
 var API_BASE = 'https://gekko-events-api.gekkoandmoon.workers.dev';
 function apiKey_() { return localStorage.getItem('gekko_api_key') || ''; }
-function apiCall_(action, fields) {
+function apiCall_(action, fields, attempt) {
   var body = { action: action, key: apiKey_() };
   if (fields) Object.keys(fields).forEach(function (k) { body[k] = fields[k]; });
-  return fetch(API_BASE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(function (r) { return r.json(); })
+  attempt = attempt || 0;
+  // 読み取り系はタイムアウト付きで自動リトライする (出先の不安定な回線対策)
+  var isRead = { listPage: 1, list: 1, event: 1, image: 1, postMedia: 1 }[action];
+  var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 12000) : null;
+  return fetch(API_BASE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined })
+    .then(function (r) { if (timer) clearTimeout(timer); return r.json(); })
+    .catch(function (e) {
+      if (timer) clearTimeout(timer);
+      if (isRead && attempt < 2) return apiCall_(action, fields, attempt + 1);
+      throw e;
+    })
     .then(function (j) {
       if (j && j.ok === false) {
         var emsg = j.error || 'API error';
@@ -794,7 +804,8 @@ function fetchPage_(n, mode) {
     return;
   }
   var snap = snapLoad_();
-  if (!mode && snap && snapFresh_(snap) && snap.pages && snap.pages[key]) {
+  // 古いスナップショットでもまず即表示し、裏で最新に差し替える (出先で白画面にしない)
+  if (!mode && snap && snap.pages && snap.pages[key]) {
     var cs = snap.pages[key];
     PAGE_CACHE[key] = cs;
     EVENTS = cs.events; TOTAL_COUNT = cs.total; HAS_MORE = cs.hasMore;
@@ -863,7 +874,7 @@ function loadAll() {
   var el = $('list');
   if (ALL_EVENTS) { render(); return; }
   var snap = snapLoad_();
-  if (snap && snapFresh_(snap) && snap.all && snap.all.length) {
+  if (snap && snap.all && snap.all.length) {
     ALL_EVENTS = snap.all;
     render();
     google.script.run.withSuccessHandler(function(list) {
@@ -1105,7 +1116,7 @@ function cardHtml(ev) {
   var banner = ev.thumbFileId || ev.listThumbFileId || ev.flyerFileId;
   return '<div class="card' + (OPEN_IDS[ev.id] ? ' open' : '') + '" data-eid="' + ev.id + '">' +
     '<div class="cardhead" onclick="toggleCard(this)">' +
-      (banner ? '<img class="flyer banner" src="' + imgUrl(banner, 640) + '" data-fid="' + banner + '" loading="lazy" alt="">' : '') +
+      (banner ? '<img class="flyer banner" src="' + imgUrl(banner, 480) + '" data-fid="' + banner + '" loading="lazy" decoding="async" alt="">' : '') +
       '<div style="margin-top:8px;">' + badge(ev.status) + '</div>' +
       '<div class="title">' + esc(ev.title || '？？？') + '</div>' +
       '<div class="meta">' + esc(ev.startText) + (ev.endText ? ' 〜 ' + esc(ev.endText) : '') + '</div>' +
@@ -1133,7 +1144,7 @@ function gridHtml(ev) {
   var img = ev.listThumbFileId || ev.thumbFileId || ev.flyerFileId;
   return '<div class="tile' + (OPEN_IDS[ev.id] ? ' open' : '') + '" data-eid="' + ev.id + '">' +
     '<div class="thead" onclick="toggleDetail(this.parentNode)">' +
-    (img ? '<img class="flyer" src="' + imgUrl(img, 400) + '" data-fid="' + img + '" loading="lazy" alt="">' : '<div class="noimg">画像なし</div>') +
+    (img ? '<img class="flyer" src="' + imgUrl(img, 400) + '" data-fid="' + img + '" loading="lazy" decoding="async" alt="">' : '<div class="noimg">画像なし</div>') +
     '<div class="tbody"><div class="meta">' + esc(ev.startText || '') + '</div>' +
     '<div class="title">' + esc(ev.title || '？？？') + '</div>' +
     '<div class="meta">' + esc(ev.venue || '') + '</div>' + roleChips(ev) + genreChips(ev) + missTags(ev) +
@@ -1166,11 +1177,24 @@ function render() {
     return;
   }
   LAST_PAGE = items;
-  var body;
-  if (viewMode === 'list') body = items.map(listRowHtml).join('');
-  else if (viewMode === 'grid') body = '<div class="gridwrap">' + items.map(gridHtml).join('') + '</div>';
-  else body = '<div class="cardgrid">' + items.map(cardHtml).join('') + '</div>';
-  el.innerHTML = body + pagerHtml(total);
+  // 全件を一括描画せず、数件ずつ順番に追加していく (画像は後から読み込まれる)
+  var token = (window._renderToken = (window._renderToken || 0) + 1);
+  var htmlFn = viewMode === 'list' ? listRowHtml : (viewMode === 'grid' ? gridHtml : cardHtml);
+  var wrapCls = viewMode === 'grid' ? 'gridwrap' : (viewMode === 'list' ? '' : 'cardgrid');
+  el.innerHTML = (wrapCls ? '<div class="' + wrapCls + '"></div>' : '<div></div>') + '<div class="pagerwrap"></div>';
+  var wrap = el.firstChild;
+  var i = 0;
+  function step() {
+    if (window._renderToken !== token) return;
+    var end = Math.min(items.length, i + 2);
+    var chunk = '';
+    for (; i < end; i++) chunk += htmlFn(items[i]);
+    wrap.insertAdjacentHTML('beforeend', chunk);
+    if (i < items.length) { setTimeout(step, 0); return; }
+    el.querySelector('.pagerwrap').innerHTML = pagerHtml(total);
+    if (window._pendingScrollY) { var py = window._pendingScrollY; window._pendingScrollY = null; window.scrollTo(0, py); }
+  }
+  step();
 }
 
 function renderCalendar() {
