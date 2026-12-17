@@ -73,6 +73,7 @@
   .title { font-size:17px; font-weight:800; margin:8px 0 2px; line-height:1.4; }
   .meta { font-size:13px; color:var(--muted); line-height:1.6; font-variant-numeric:tabular-nums; }
   .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  #sumRetry[hidden] { display:none; }
   button, .btn { appearance:none; border:1px solid rgba(25,25,25,.12); background:var(--surface); color:var(--ink); border-radius:var(--radius); padding:8px 14px; font-size:13px; cursor:pointer; text-decoration:none; display:inline-block; box-shadow:0 2px 8px rgba(25,25,25,.05); transition:background .15s ease,border-color .15s ease,transform .15s ease,box-shadow .15s ease,filter .15s ease; }
   @media (hover:hover) { button:hover, .btn:hover { transform:translateY(-1px); box-shadow:0 8px 20px rgba(25,25,25,.1); } }
   button:active, .btn:active { transform:scale(.98); }
@@ -398,29 +399,30 @@
   <p class="note" style="margin:6px 0 0;">公開済み・正式決定は詳細を表示し、仮押さえは日付と「？？？」だけ表示します（タイトル・会場は出しません）。</p>
   <label>期間（開始月 〜 終了月）</label>
   <div style="display:flex;gap:8px;align-items:center;">
-    <input type="month" id="sumFrom" style="flex:1;width:auto;" onchange="renderSummary()">
+    <input type="month" id="sumFrom" aria-label="開始月" style="flex:1;width:auto;" onchange="renderSummary()">
     <span>〜</span>
-    <input type="month" id="sumTo" style="flex:1;width:auto;" onchange="renderSummary()">
+    <input type="month" id="sumTo" aria-label="終了月" style="flex:1;width:auto;" onchange="renderSummary()">
   </div>
-  <p class="note" id="sumCount" style="margin:8px 0 0;"></p>
+  <p class="note" id="sumCount" role="status" aria-live="polite" style="margin:8px 0 0;"></p>
+  <button type="button" id="sumRetry" onclick="loadAll(true)" hidden>最新の予定を再取得</button>
   <canvas id="sumCanvas" width="1080" height="1350" style="width:100%;height:auto;display:block;margin-top:8px;border:1px solid #e4e4e7;border-radius:8px;background:#fcfcfa;"></canvas>
   <div class="row" style="align-items:center;">
-    <label style="margin:0;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="sumFlyers" checked> フライヤーも含める</label>
+    <label style="margin:0;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="sumFlyers" onchange="resetSummaryShare_()" checked> フライヤーも含める</label>
     <span class="note" id="sumFlyerNote"></span>
   </div>
   <div class="row">
-    <button type="button" onclick="shareSummaryWithImage()">画像つきで共有</button>
-    <button type="button" onclick="shareSummaryToX()">Xで投稿（本文入り）</button>
+    <button type="button" id="sumNativeShare" data-summary-export disabled onclick="shareSummaryWithImage()">画像つき共有を準備</button>
+    <button type="button" data-summary-export disabled onclick="shareSummaryToX()">Xで投稿（本文入り）</button>
   </div>
-  <p class="note" id="sumShareStatus" style="margin:2px 0 0;"></p>
-  <p class="note" style="margin:2px 0 0;">注記：PCのブラウザからは画像を直接添付できないため、Xは本文のみ入力されます（まとめ画像とフライヤーはダウンロードされるので手動で添付してください）。スマホの「画像つきで共有」が一番近い形です。</p>
+  <p class="note" id="sumShareStatus" role="status" style="margin:2px 0 0;"></p>
+  <p class="note" style="margin:2px 0 0;">注記：PCのブラウザからは画像を直接添付できないため、Xは本文のみ入力されます（まとめ画像とフライヤーはダウンロードされるので手動で添付してください）。スマホでは「画像つき共有を準備」の後で「共有シートを開く」を押してください。</p>
   <div class="row">
-    <button type="button" class="primary" onclick="downloadSummary()">画像をダウンロード</button>
+    <button type="button" class="primary" data-summary-export disabled onclick="downloadSummary()">画像をダウンロード</button>
   </div>
   <label>本文テキスト</label>
   <textarea id="sumText" readonly rows="12"></textarea>
   <div class="row">
-    <button type="button" onclick="copySummaryText()">本文をコピー</button>
+    <button type="button" data-summary-export disabled onclick="copySummaryText()">本文をコピー</button>
     <button type="button" onclick="document.getElementById('sumDlg').close()">閉じる</button>
   </div>
 </dialog>
@@ -558,7 +560,7 @@ var crop = { x: 0.05, y: 0.05, w: 0.9 }; // 画像に対する相対座標 (w基
 var flyerData = null;   // {name, mime, base64} 圧縮済みフライヤー
 var flyerUrl = null;    // ドロップされた画像のURL (ファイルが渡らないドラッグ用)
 var editingThumbKept = false;
-var viewMode = 'card';   // card | list | grid | calendar
+var viewMode = typeof matchMedia === 'function' && matchMedia('(max-width: 640px)').matches ? 'list' : 'card';   // card | list | grid | calendar
 var missingFilter = '';  // '' | any | flyer | venue | pageUrl | hashtags | time | details
 var roleFilter = '';  // '' | DJ出演 | VJ出演 | ゲスト | 主催 | B2B | 配信 | レジデント
 var ROLE_OPTIONS = ['DJ出演', 'VJ出演', 'ゲスト', '主催', 'B2B', '配信', 'レジデント'];
@@ -597,11 +599,16 @@ function refreshGenreSel_() {
   sel.value = cur;
   if (sel.value !== cur) { genreFilter = ''; }
 }
-var ALL_EVENTS = null;   // カレンダー・不足抽出用の全件キャッシュ
+var ALL_EVENTS = null;   // nullは未取得、[]は取得済み0件
+var ALL_EVENTS_STATE = 'idle';
+var ALL_EVENTS_FETCHED_AT = 0;
+var ALL_EVENTS_REQUEST = null;
+var SUMMARY_REVISION = 0;
+var SUMMARY_SHARE = null;
 var calCursor = null;    // カレンダーの表示月 (その月の1日)
 var searchText = '';     // 検索文字列 (空なら検索なし)
 var OPEN_IDS = {};       // 開いたままにしておくカード (再描画・再読み込みでも維持する)
-var MEDIA_CACHE = {};    // 埋め込み取得結果のキャッシュ (再描画のたびに取り直さない)
+var MEDIA_CACHE = Object.create(null);    // 埋め込み取得結果のキャッシュ (再描画のたびに取り直さない)
 function setPreviewImg(img, fid, w) {
   img.onerror = function() {
     img.onerror = null;
@@ -767,11 +774,15 @@ function badge(st) { var c = st === '仮押さえ' ? 'b-hold' : (st === '正式�
 // 共有用の原寸フライヤー先読み(prefetchShare)は読み込み直後に走らせない (10件分の原寸を
 // 毎回取るのが重かったため)。共有ボタン押下時に fetchShareFile() で都度取る。
 function load(append) {
-  var el = $('list');
+  var keepData = arguments[1] === true;
   // 再読み込みで「探し直し」にならないよう、明示的な画面切替のとき以外はスクロール位置を保持する
-  if (!window._resetScroll) window._pendingScrollY = window.scrollY || 0;
+  window._pendingScrollY = window._resetScroll ? null : (window.scrollY || null);
   window._resetScroll = false;
-  if (!append) { ALL_EVENTS = null; PAGE_NUM = window._initPageNum || 1; window._initPageNum = null; PAGE_CACHE = {}; }
+  if (!append) {
+    PAGE_NUM = window._initPageNum || 1;
+    window._initPageNum = null;
+    if (!keepData) { invalidateAllEvents_(); PAGE_CACHE = {}; }
+  }
   // v20: 初期表示は doGet が埋め込んだ先頭ページを使い、サーバー往復なしで即表示する
   if (!append && window.INITIAL_PAGE && section === 'upcoming' && !filter && !searchText && !missingFilter && !roleFilter && !genreFilter && viewMode === 'card' && sortDir.upcoming === 'asc') {
     var res0 = window.INITIAL_PAGE;
@@ -781,67 +792,93 @@ function load(append) {
     HAS_MORE = !!res0.hasMore;
     try { render(); return; } catch (err) { /* 通常の読み込みにフォールバック */ }
   }
-  if (needsAll()) { loadAll(); return; }
-  if (!append) { EVENTS = []; el.innerHTML = '<p class="note">読み込み中…</p>'; }
-  if (window._loadTimer) clearTimeout(window._loadTimer);
-  window._loadTimer = setTimeout(function() {
-    el.innerHTML = '<p class="note">読み込みが終わりませんでした。</p><div class="row"><button onclick="load()">再読み込み</button></div>';
-  }, 20000);
+  if (needsAll()) { cancelPageFetch_(); loadAll(); return; }
   fetchPage_(PAGE_NUM);
 }
 
 function pageKey_(n) { return section + '|' + filter + '|' + sortDir[section] + '|' + PAGE_SIZE + '|' + n; }
 
-function fetchPage_(n, mode) {
+var PAGE_FETCH_ID = 0;
+var PAGE_FETCH_TIMER = null;
+
+function cancelPageFetch_() {
+  PAGE_FETCH_ID++;
+  if (PAGE_FETCH_TIMER != null) {
+    clearTimeout(PAGE_FETCH_TIMER);
+    PAGE_FETCH_TIMER = null;
+  }
+}
+
+function fetchPage_(n, mode, parentId) {
   var el = $('list');
   var key = pageKey_(n);
-  if (mode !== 'reval' && PAGE_CACHE[key]) {
-    var c0 = PAGE_CACHE[key];
-    EVENTS = c0.events; TOTAL_COUNT = c0.total; HAS_MORE = c0.hasMore;
+  var bg = mode === 'bg';
+  if (!mode) cancelPageFetch_();
+  var requestId = mode ? parentId : PAGE_FETCH_ID;
+  function current() {
+    return requestId === PAGE_FETCH_ID && !needsAll() && (bg || key === pageKey_(PAGE_NUM));
+  }
+  function renderPage() {
     try { render(); } catch (err) {
       el.innerHTML = '<p class="note">表示でエラーが出ました: ' + esc(err.message) + '</p><div class="row"><button onclick="load()">再読み込み</button></div>';
     }
+  }
+  if (!current()) return;
+  if (!mode && PAGE_CACHE[key]) {
+    var c0 = PAGE_CACHE[key];
+    EVENTS = c0.events; TOTAL_COUNT = c0.total; HAS_MORE = c0.hasMore;
+    renderPage();
     return;
   }
-  var snap = snapLoad_();
-  // 古いスナップショットでもまず即表示し、裏で最新に差し替える (出先で白画面にしない)
-  if (!mode && snap && snap.pages && snap.pages[key]) {
-    var cs = snap.pages[key];
-    PAGE_CACHE[key] = cs;
-    EVENTS = cs.events; TOTAL_COUNT = cs.total; HAS_MORE = cs.hasMore;
-    try { render(); } catch (e) {}
-    fetchPage_(n, 'reval');
-    return;
-  }
-  if (mode !== 'reval' && mode !== 'bg') {
+  if (!mode) {
+    var snap = snapLoad_();
+    // 古いスナップショットでもまず即表示し、裏で最新に差し替える。
+    if (snap && snap.pages && snap.pages[key]) {
+      var cs = snap.pages[key];
+      // 未確認の表示はメモリキャッシュに確定せず、再訪時も取得を試す。
+      EVENTS = cs.events; TOTAL_COUNT = cs.total; HAS_MORE = cs.hasMore;
+      renderPage();
+      fetchPage_(n, 'reval', requestId);
+      return;
+    }
+    window._renderToken = (window._renderToken || 0) + 1;
     el.innerHTML = '<p class="note">読み込み中…</p>';
-    if (window._loadTimer) clearTimeout(window._loadTimer);
-    window._loadTimer = setTimeout(function() {
+    PAGE_FETCH_TIMER = setTimeout(function() {
+      if (!current()) return;
+      PAGE_FETCH_TIMER = null;
       el.innerHTML = '<p class="note">読み込みが終わりませんでした。</p><div class="row"><button onclick="load()">再読み込み</button></div>';
     }, 20000);
   }
+  function finish() {
+    if (!bg && PAGE_FETCH_TIMER != null) {
+      clearTimeout(PAGE_FETCH_TIMER);
+      PAGE_FETCH_TIMER = null;
+    }
+  }
   google.script.run.withSuccessHandler(function(res) {
-    if (window._loadTimer) clearTimeout(window._loadTimer);
+    if (!current()) return;
+    finish();
     var page = (res && res.events) || [];
     var val = { events: page, total: (res && res.total) || page.length, hasMore: !!(res && res.hasMore) };
-    if (mode !== 'bg' && !page.length && n > 1 && val.total > 0) {
-      PAGE_NUM = Math.max(1, Math.ceil(val.total / PAGE_SIZE));
+    var lastPage = Math.ceil(val.total / PAGE_SIZE);
+    if (!bg && !page.length && lastPage > 0 && n > lastPage) {
+      PAGE_NUM = lastPage;
       fetchPage_(PAGE_NUM);
       return;
     }
     PAGE_CACHE[key] = val;
     snapSavePage_(key, val);
-    if (mode === 'bg') return;
-    var changed = JSON.stringify(page) !== JSON.stringify(EVENTS);
+    if (bg) return;
+    var changed = val.total !== TOTAL_COUNT || val.hasMore !== HAS_MORE ||
+      JSON.stringify(page) !== JSON.stringify(EVENTS);
     EVENTS = val.events; TOTAL_COUNT = val.total; HAS_MORE = val.hasMore;
-    if (mode === 'reval' && !changed) return;
-    try { render(); } catch (err) {
-      el.innerHTML = '<p class="note">表示でエラーが出ました: ' + esc(err.message) + '</p><div class="row"><button onclick="load()">再読み込み</button></div>';
-    }
-    if (mode !== 'reval' && val.hasMore) fetchPage_(n + 1, 'bg');
+    if (mode !== 'reval' || changed) renderPage();
+    // テキスト一覧は、要求されたページ以外を先読みしない。
+    if (!mode && val.hasMore && viewMode !== 'list') fetchPage_(n + 1, 'bg', requestId);
   }).withFailureHandler(function(e) {
-    if (window._loadTimer) clearTimeout(window._loadTimer);
-    if (mode === 'reval') { fetchPage_(n); return; }
+    if (!current()) return;
+    finish();
+    // 裏の更新だけが失敗した場合はキャッシュ表示を保つ。
     if (mode) return;
     el.innerHTML = '<p class="note">読み込み失敗: ' + esc(e.message) + '</p><div class="row"><button onclick="load()">再読み込み</button></div>';
   }).listEventsPage({ section: section, status: filter, dir: sortDir[section], offset: (n - 1) * PAGE_SIZE, limit: PAGE_SIZE });
@@ -870,32 +907,66 @@ function pagerHtml(total) {
 
 function needsAll() { return viewMode === 'calendar' || !!missingFilter || !!searchText || !!roleFilter || !!genreFilter; }
 
-function loadAll() {
+function summaryIsOpen_() {
+  return $('sumDlg').open;
+}
+
+function invalidateAllEvents_() {
+  // 古いリクエストの結果が、再読込や保存後の状態に上書きされるのを防ぐ。
+  if (ALL_EVENTS_REQUEST) clearTimeout(ALL_EVENTS_REQUEST.timeout);
+  ALL_EVENTS_REQUEST = null;
+  ALL_EVENTS = null;
+  ALL_EVENTS_STATE = 'idle';
+  if (summaryIsOpen_()) loadAll(true);
+}
+
+function loadAll(force) {
+  var showList = needsAll();
   var el = $('list');
-  if (ALL_EVENTS) { render(); return; }
-  var snap = snapLoad_();
-  if (snap && snap.all && snap.all.length) {
-    ALL_EVENTS = snap.all;
-    render();
-    google.script.run.withSuccessHandler(function(list) {
-      window._allRevalRetried = false;
-      var changed = JSON.stringify(list) !== JSON.stringify(ALL_EVENTS);
-      ALL_EVENTS = list || [];
-      snapSaveAll_();
-      if (changed) render();
-    }).withFailureHandler(function() {
-      if (!window._allRevalRetried) { window._allRevalRetried = true; ALL_EVENTS = null; loadAll(); }
-    }).listEvents();
+  if (ALL_EVENTS_REQUEST || (!force && ALL_EVENTS_STATE === 'ready' && Date.now() - ALL_EVENTS_FETCHED_AT < 300000)) {
+    if (showList && ALL_EVENTS !== null) render();
     return;
   }
-  el.innerHTML = '<p class="note">読み込み中…</p>';
+  if (ALL_EVENTS === null) {
+    var snap = snapLoad_();
+    if (snap && Array.isArray(snap.all)) ALL_EVENTS = snap.all;
+  }
+  var request = {};
+  ALL_EVENTS_REQUEST = request;
+  ALL_EVENTS_STATE = 'loading';
+  if (summaryIsOpen_()) renderSummary();
+  if (showList) {
+    if (ALL_EVENTS !== null) render();
+    else {
+      window._renderToken = (window._renderToken || 0) + 1;
+      el.innerHTML = '<p class="note">読み込み中…</p>';
+    }
+  }
+
+  function fail(e) {
+    if (ALL_EVENTS_REQUEST !== request) return;
+    clearTimeout(request.timeout);
+    ALL_EVENTS_REQUEST = null;
+    ALL_EVENTS_STATE = 'error';
+    if (summaryIsOpen_()) renderSummary();
+    if (needsAll() && ALL_EVENTS === null) {
+      el.innerHTML = '<p class="note">読み込み失敗: ' + esc(e.message) + '</p><div class="row"><button onclick="loadAll(true)">再読み込み</button></div>';
+    }
+  }
+
+  request.timeout = setTimeout(function() { fail(new Error('応答がありません')); }, 20000);
   google.script.run.withSuccessHandler(function(list) {
-    ALL_EVENTS = list || [];
+    if (ALL_EVENTS_REQUEST !== request) return;
+    if (!Array.isArray(list)) { fail(new Error('全件データの形式が正しくありません')); return; }
+    clearTimeout(request.timeout);
+    ALL_EVENTS_REQUEST = null;
+    ALL_EVENTS_STATE = 'ready';
+    ALL_EVENTS_FETCHED_AT = Date.now();
+    ALL_EVENTS = list;
     snapSaveAll_();
-    render();
-  }).withFailureHandler(function(e) {
-    el.innerHTML = '<p class="note">読み込み失敗: ' + esc(e.message) + '</p><div class="row"><button onclick="load()">再読み込み</button></div>';
-  }).listEvents();
+    if (summaryIsOpen_()) renderSummary();
+    if (needsAll()) render();
+  }).withFailureHandler(fail).listEvents();
 }
 
 function isTimeUnknown(ev) {
@@ -997,6 +1068,7 @@ function mediaLinksHtml(text, id) {
   return '<div class="medialist"><div class="mhead">みんなの投稿</div>' + urls.map(function(u, i){
     return '<div class="mrow"><a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(mediaLabel(u)) + '</a>' +
       '<button type="button" class="mdel" title="削除" onclick="removeMedia(this,\'' + id + '\',' + i + ')">×</button>' +
+      '<button type="button" onclick="openCardMedia_(this)">投稿を表示</button>' +
       '<div class="membed" data-url="' + esc(u) + '"></div></div>';
   }).join('') + '</div>';
 }
@@ -1015,7 +1087,7 @@ function toggleDetail(box) {
     if (box.classList.contains('open')) OPEN_IDS[id] = 1; else delete OPEN_IDS[id];
     saveHashState();
   }
-  if (box.classList.contains('open')) { fillDetail(box); loadCardMedia(box); }
+  if (box.classList.contains('open')) { fillDetail(box); hydrateImages(box); }
 }
 function toggleCard(head) { toggleDetail(head.parentNode); }
 function saveHashState() {
@@ -1038,20 +1110,29 @@ function restoreHashState() {
     if (s.o && s.o.length) s.o.forEach(function(id) { OPEN_IDS[id] = 1; });
   } catch (e) {}
 }
-function loadCardMedia(card) {
-  card.querySelectorAll('.membed').forEach(function(box) {
-    if (box.dataset.loaded) return;
-    box.dataset.loaded = '1';
-    var url = box.dataset.url;
-    if (MEDIA_CACHE[url]) { box.innerHTML = mediaEmbedHtml(MEDIA_CACHE[url]); return; }
-    box.innerHTML = '<div class="mloading">読み込み中…</div>';
-    google.script.run.withSuccessHandler(function(r) {
-      MEDIA_CACHE[url] = r;
-      box.innerHTML = mediaEmbedHtml(r);
-    }).withFailureHandler(function() {
-      box.innerHTML = '';
-    }).getPostMedia(url);
-  });
+var MEDIA_PENDING = Object.create(null);
+function openCardMedia_(button) {
+  var box = button.nextElementSibling;
+  var url = box.dataset.url;
+  button.disabled = true;
+  function done(ok, value) {
+    if (!box.isConnected) return;
+    button.disabled = ok;
+    var html = ok ? mediaEmbedHtml(value) : '';
+    box.innerHTML = html || (ok ? 'プレビューはありません。リンクから開けます。' : '読み込めませんでした。もう一度お試しください。');
+  }
+  if (Object.prototype.hasOwnProperty.call(MEDIA_CACHE, url)) { done(true, MEDIA_CACHE[url]); return; }
+  box.textContent = '読み込み中…';
+  if (MEDIA_PENDING[url]) { MEDIA_PENDING[url].push(done); return; }
+  MEDIA_PENDING[url] = [done];
+  function settle(ok, value) {
+    var callbacks = MEDIA_PENDING[url];
+    delete MEDIA_PENDING[url];
+    if (ok) MEDIA_CACHE[url] = value;
+    callbacks.forEach(function(callback) { callback(ok, value); });
+  }
+  google.script.run.withSuccessHandler(function(r) { settle(true, r); })
+    .withFailureHandler(function() { settle(false); }).getPostMedia(url);
 }
 function mediaEmbedHtml(r) {
   if (!r) return '';
@@ -1089,7 +1170,7 @@ function saveMediaUrls_(id, urls, areaEl) {
     if (areaEl && ev) {
       areaEl.innerHTML = mediaSection(ev);
       var box = areaEl.closest('[data-eid]');
-      if (box) loadCardMedia(box);
+      if (box) hydrateImages(box);
     }
     toast('保存しました');
   }).withFailureHandler(function(e) {
@@ -1153,11 +1234,12 @@ function gridHtml(ev) {
     '<div class="tdetail">' + (OPEN_IDS[ev.id] ? detailInner(ev) : '') + '</div></div>';
 }
 
+var LAST_RENDER_KEY = null;
 function render() {
   saveUi_();
   refreshGenreSel_();
   var el = $('list');
-  if (viewMode === 'calendar') { renderCalendar(); return; }
+  if (viewMode === 'calendar') { LAST_RENDER_KEY = null; window._renderToken = (window._renderToken || 0) + 1; renderCalendar(); hydrateImages(el); return; }
   var items, total, hasMore;
   if (missingFilter || searchText || roleFilter || genreFilter) {
     var all = clientItems();
@@ -1167,7 +1249,12 @@ function render() {
   } else {
     items = EVENTS; total = TOTAL_COUNT; hasMore = HAS_MORE;
   }
+  var renderKey = JSON.stringify([viewMode, section, filter, searchText, missingFilter, roleFilter, genreFilter,
+    PAGE_NUM, PAGE_SIZE, total, items, items.map(function(ev) { return !!OPEN_IDS[ev.id]; })]);
+  if (LAST_RENDER_KEY === renderKey && el.querySelector('.pagerwrap') && window._pendingScrollY == null) return;
+  LAST_RENDER_KEY = renderKey;
   if (!items.length) {
+    window._renderToken = (window._renderToken || 0) + 1;
     el.innerHTML = '<p class="note">' + ((missingFilter || searchText)
       ? '条件に合うイベントはありません。'
       : (section === 'past'
@@ -1189,10 +1276,12 @@ function render() {
     var end = Math.min(items.length, i + 2);
     var chunk = '';
     for (; i < end; i++) chunk += htmlFn(items[i]);
+    var before = wrap.lastElementChild;
     wrap.insertAdjacentHTML('beforeend', chunk);
+    for (var child = before ? before.nextElementSibling : wrap.firstElementChild; child; child = child.nextElementSibling) hydrateImages(child);
     if (i < items.length) { setTimeout(step, 0); return; }
     el.querySelector('.pagerwrap').innerHTML = pagerHtml(total);
-    if (window._pendingScrollY) { var py = window._pendingScrollY; window._pendingScrollY = null; window.scrollTo(0, py); }
+    if (window._pendingScrollY != null) { var py = window._pendingScrollY; window._pendingScrollY = null; window.scrollTo(0, py); }
   }
   step();
 }
@@ -1266,29 +1355,39 @@ function jumpCal() {
 // 画像は Drive のサムネイルを直接読み込む (高速・並列)。失敗したら GAS 経由にフォールバックする
 function imgUrl(fileId, sz) { return 'https://drive.google.com/thumbnail?id=' + fileId + '&sz=w' + (sz || 1000); }
 
-function hydrateImages() {
-  document.querySelectorAll('img[data-fid]').forEach(function(img) {
-    if (img.dataset.fbk) return;
+function hydrateImages(root) {
+  (root || document).querySelectorAll('img[data-fid]').forEach(function(img) {
+    if (img.dataset.fbk || img.closest('.cardhead, .thead')) return;
     img.dataset.fbk = '1';
-    img.addEventListener('error', function() {
+    function fallback() {
       var fid = img.getAttribute('data-fid');
-      if (!fid) return;
-      google.script.run.withSuccessHandler(function(j) {
-        if (j && j.ok) img.src = 'data:' + j.mime + ';base64,' + j.base64;
-      }).getListImage(fid);
-    });
+      if (!fid || img.dataset.requested) return;
+      img.dataset.requested = '1';
+      fetchDetailImage_(fid, function(j) {
+        if (j && j.ok && img.isConnected) img.src = 'data:' + j.mime + ';base64,' + j.base64;
+      });
+    }
+    img.addEventListener('error', fallback);
+    if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) fallback();
   });
 }
-var _render = render;
-render = function() {
-  _render(); hydrateImages();
-  // 開いていたカードは埋め込みも含めて復元し、保持したスクロール位置に戻す
-  document.querySelectorAll('.card.open, .lrow.open, .tile.open').forEach(function(c) { loadCardMedia(c); });
-  if (window._pendingScrollY != null) {
-    var y = window._pendingScrollY; window._pendingScrollY = null;
-    window.scrollTo(0, y);
+var DETAIL_IMAGE_PENDING = Object.create(null);
+var DETAIL_IMAGE_CACHE = new Map();
+function fetchDetailImage_(fid, callback) {
+  if (DETAIL_IMAGE_CACHE.has(fid)) { callback(DETAIL_IMAGE_CACHE.get(fid)); return; }
+  if (DETAIL_IMAGE_PENDING[fid]) { DETAIL_IMAGE_PENDING[fid].push(callback); return; }
+  DETAIL_IMAGE_PENDING[fid] = [callback];
+  function settle(value) {
+    var callbacks = DETAIL_IMAGE_PENDING[fid];
+    delete DETAIL_IMAGE_PENDING[fid];
+    if (value && value.ok && value.base64 && value.base64.length <= 500000) {
+      if (DETAIL_IMAGE_CACHE.size >= 8) DETAIL_IMAGE_CACHE.delete(DETAIL_IMAGE_CACHE.keys().next().value);
+      DETAIL_IMAGE_CACHE.set(fid, value);
+    }
+    callbacks.forEach(function(cb) { cb(value); });
   }
-};
+  google.script.run.withSuccessHandler(settle).withFailureHandler(function() { settle(null); }).getListImage(fid);
+}
 
 // 共有用に画像を先読みしておく (クリック直後にクリップボードへ書けるように)
 var SHARE_CACHE = {};
@@ -1313,7 +1412,7 @@ function prefetchShare() {
 // ---------- 新規 / 編集 ----------
 $('newBtn').onclick = function() { openForm(null); };
 $('cancelBtn').onclick = function() { $('dlg').close(); };
-$('statusSel').addEventListener('change', function() { filter = this.value; window._resetScroll = true; load(); });
+$('statusSel').addEventListener('change', function() { filter = this.value; window._resetScroll = true; load(false, true); });
 $('sections').addEventListener('click', function(e) {
   if (!e.target.classList.contains('chip')) return;
   document.querySelectorAll('#sections .chip').forEach(function(c){ c.classList.remove('on'); });
@@ -1322,7 +1421,7 @@ $('sections').addEventListener('click', function(e) {
   updateSortBtn();
   saveHashState();
   window._resetScroll = true;
-  load();
+  load(false, true);
 });
 function updateSortBtn() {
   $('sortBtn').textContent = sortDir[section] === 'desc' ? '日付順：新しい順' : '日付順：古い順';
@@ -1331,7 +1430,7 @@ $('sortBtn').onclick = function() {
   sortDir[section] = sortDir[section] === 'desc' ? 'asc' : 'desc';
   updateSortBtn();
   window._resetScroll = true;
-  load();
+  load(false, true);
 };
 $('views').addEventListener('click', function(e) {
   if (!e.target.classList.contains('chip')) return;
@@ -1339,11 +1438,11 @@ $('views').addEventListener('click', function(e) {
   e.target.classList.add('on');
   viewMode = e.target.getAttribute('data-v');
   window._resetScroll = true;
-  load();
+  load(false, true);
 });
-$('missingSel').addEventListener('change', function() { missingFilter = this.value; window._resetScroll = true; load(); });
-$('roleSel').addEventListener('change', function() { roleFilter = this.value; window._resetScroll = true; load(); });
-$('genreSel').addEventListener('change', function() { genreFilter = this.value; window._resetScroll = true; load(); });
+$('missingSel').addEventListener('change', function() { missingFilter = this.value; window._resetScroll = true; load(false, true); });
+$('roleSel').addEventListener('change', function() { roleFilter = this.value; window._resetScroll = true; load(false, true); });
+$('genreSel').addEventListener('change', function() { genreFilter = this.value; window._resetScroll = true; load(false, true); });
 (function() {
   var sel = $('pageSizeSel');
   if (!sel) return;
@@ -1352,7 +1451,7 @@ $('genreSel').addEventListener('change', function() { genreFilter = this.value; 
     PAGE_SIZE = parseInt(this.value, 10) || 10;
     try { localStorage.setItem('gekko_page_size', String(PAGE_SIZE)); } catch (e) {}
     window._resetScroll = true;
-    load();
+    load(false, true);
   });
 })();
 var _searchTimer = null;
@@ -1362,9 +1461,8 @@ $('searchBox').addEventListener('input', function() {
   _searchTimer = setTimeout(function() {
     searchText = v;
     saveHashState();
-    // 全件読み込み済みならサーバー往復なしでその場で絞り込む (入力中の再読み込み感をなくす)
-    if (v && ALL_EVENTS) { window._pendingScrollY = window.scrollY || 0; render(); }
-    else load();
+    window._resetScroll = true;
+    load(false, true);
   }, 300);
 });
 
@@ -2180,45 +2278,64 @@ function shareInstagram(id) {
 }
 
 // ---------- まとめ告知ジェネレータ ----------
-var SUM_PUBLIC = { '公開済み': true, '正式決定': true };
+function canShowSummaryDetails_(ev) { return ev.status === '公開済み' || ev.status === '正式決定'; }
 function sumPad_(n) { return (n < 10 ? '0' : '') + n; }
-function sumMonthValue_(d) { return d.getFullYear() + '-' + sumPad_(d.getMonth() + 1); }
+var SUMMARY_JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+function summaryMonthValue_(year, monthIndex) {
+  var yearMonth = new Date(Date.UTC(year, monthIndex, 1));
+  return yearMonth.getUTCFullYear() + '-' + sumPad_(yearMonth.getUTCMonth() + 1);
+}
+function summaryTokyoClock_(timestamp) {
+  // Shift into a UTC frame so UTC getters represent Tokyo clock fields on every device.
+  return new Date(timestamp + SUMMARY_JST_OFFSET_MS);
+}
+function summaryEventTimestamp_(value) {
+  if (typeof value !== 'string' || !value.trim()) return NaN;
+  var input = value.trim();
+  var date = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(input);
+  if (!date) return NaN;
+  var year = +date[1], month = +date[2], day = +date[3];
+  if (year < 100 || month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return NaN;
+  if (+date[4] > 23 || +date[5] > 59 || +date[6] > 59) return NaN;
+  if (!date[4]) input += 'T00:00';
+  else input = input.replace(' ', 'T');
+  return Date.parse(date[7] ? input : input + '+09:00');
+}
 function openSummary() {
-  var now = new Date();
-  if (!$('sumFrom').value) $('sumFrom').value = sumMonthValue_(now);
-  if (!$('sumTo').value) $('sumTo').value = sumMonthValue_(new Date(now.getFullYear(), now.getMonth() + 2, 1));
+  var now = summaryTokyoClock_(Date.now());
+  if (!$('sumFrom').value) $('sumFrom').value = summaryMonthValue_(now.getUTCFullYear(), now.getUTCMonth());
+  if (!$('sumTo').value) $('sumTo').value = summaryMonthValue_(now.getUTCFullYear(), now.getUTCMonth() + 2);
   $('sumDlg').showModal();
-  renderSummary();
-  if (!ALL_EVENTS) {
-    // 全件キャッシュがまだ無い場合だけ、ページ標準の全件読み込みを流して揃える
-    loadAll();
-    var tries = 0;
-    var iv = setInterval(function() {
-      tries++;
-      if (ALL_EVENTS || tries > 20) { clearInterval(iv); if (ALL_EVENTS) renderSummary(); }
-    }, 500);
-  }
+  if (ALL_EVENTS_REQUEST) renderSummary();
+  else loadAll(true);
+}
+function summaryRange_() {
+  var f = $('sumFrom').value, t = $('sumTo').value;
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(f) || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(t) || f > t) return null;
+  var fp = f.split('-'), tp = t.split('-');
+  if (+fp[0] < 100) return null;
+  var from = Date.UTC(+fp[0], +fp[1] - 1, 1) - SUMMARY_JST_OFFSET_MS;
+  var to = Date.UTC(+tp[0], +tp[1], 1) - SUMMARY_JST_OFFSET_MS;
+  var now = summaryTokyoClock_(Date.now());
+  var today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - SUMMARY_JST_OFFSET_MS;
+  return { from: Math.max(from, today), to: to };
 }
 function summaryRows_() {
-  var f = $('sumFrom').value, t = $('sumTo').value;
-  if (!f || !t) return [];
-  var fp = f.split('-'), tp = t.split('-');
-  var from = new Date(+fp[0], +fp[1] - 1, 1);
-  var to = new Date(+tp[0], +tp[1], 0, 23, 59, 59);
-  var today = new Date(); today.setHours(0, 0, 0, 0);
-  if (from < today) from = today;
-  var src = (ALL_EVENTS && ALL_EVENTS.length) ? ALL_EVENTS : (typeof EVENTS !== 'undefined' ? EVENTS : []);
-  return src.filter(function(ev) {
-    var s = new Date(ev.start);
-    return !isNaN(s.getTime()) && s >= from && s <= to;
-  }).sort(function(a, b) { return new Date(a.start) - new Date(b.start); });
+  var range = summaryRange_();
+  if (!range) return [];
+  // ページデータはプレビューにも混ぜない。全件の0件はそのまま扱う。
+  return (ALL_EVENTS || []).map(function(ev) {
+    return { event: ev, timestamp: summaryEventTimestamp_(ev && ev.start) };
+  }).filter(function(item) {
+    return item.timestamp >= range.from && item.timestamp < range.to;
+  }).sort(function(a, b) { return a.timestamp - b.timestamp; }).map(function(item) { return item.event; });
 }
 function sumTimeRange_(ev) {
-  if (isTimeUnknown(ev)) return '';
-  var s = new Date(ev.start), e = new Date(ev.end);
-  var out = sumPad_(s.getHours()) + ':' + sumPad_(s.getMinutes());
-  if (!isNaN(e.getTime())) out += '-' + sumPad_(e.getHours()) + ':' + sumPad_(e.getMinutes());
-  return out;
+  var start = summaryEventTimestamp_(ev.start), end = summaryEventTimestamp_(ev.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return '';
+  var s = summaryTokyoClock_(start), e = summaryTokyoClock_(end);
+  if (!s.getUTCHours() && !s.getUTCMinutes() && end - start === 86400000) return '';
+  return sumPad_(s.getUTCHours()) + ':' + sumPad_(s.getUTCMinutes()) + '-' + sumPad_(e.getUTCHours()) + ':' + sumPad_(e.getUTCMinutes());
 }
 function sumRoles_(ev) { return parseTags(ev.tags).join('・'); }
 function buildSummaryText_(rows) {
@@ -2226,9 +2343,9 @@ function buildSummaryText_(rows) {
   var head = '【出演予定】' + (+f[0]) + '年' + (+f[1]) + '月〜' + (+t[0]) + '年' + (+t[1]) + '月';
   var wd = ['日', '月', '火', '水', '木', '金', '土'];
   var blocks = rows.map(function(ev) {
-    var s = new Date(ev.start);
-    var dateLine = (s.getMonth() + 1) + '/' + s.getDate() + '（' + wd[s.getDay()] + '）';
-    if (!SUM_PUBLIC[ev.status]) return dateLine + '???';
+    var s = summaryTokyoClock_(summaryEventTimestamp_(ev.start));
+    var dateLine = (s.getUTCMonth() + 1) + '/' + s.getUTCDate() + '（' + wd[s.getUTCDay()] + '）';
+    if (!canShowSummaryDetails_(ev)) return dateLine + '???';
     var lines = [dateLine + sumTimeRange_(ev), ev.title || ''];
     var venueLine = '';
     if (ev.venue) venueLine = '📍' + ev.venue;
@@ -2269,7 +2386,7 @@ function drawSummaryCanvas_(rows) {
   var W = 1080;
   var BG = '#FCFCFA', INK = '#16161A', SUB = '#696970', DIM = '#A8A8AF',
       LINE = '#E4E4E0', ACC = '#84CC16', DEEP = '#5E9C08', PALE = '#E9F6CD';
-  ctx.fillStyle = BG; ctx.fillRect(0, 0, W, 1350);
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, W, cv.height);
   ctx.textBaseline = 'top'; ctx.textAlign = 'left';
   // 右上の淡い黄緑の斜線装飾
   ctx.strokeStyle = PALE; ctx.lineWidth = 10;
@@ -2299,19 +2416,19 @@ function drawSummaryCanvas_(rows) {
   var DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
   var TITLE_X = 300, y = 268;
   rows.forEach(function(ev) {
-    var s = new Date(ev.start);
-    var dateLabel = sumPad_(s.getMonth() + 1) + '.' + sumPad_(s.getDate());
+    var s = summaryTokyoClock_(summaryEventTimestamp_(ev.start));
+    var dateLabel = sumPad_(s.getUTCMonth() + 1) + '.' + sumPad_(s.getUTCDate());
     ctx.strokeStyle = LINE; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(72, y); ctx.lineTo(W - 72, y); ctx.stroke();
     y += 30;
     ctx.font = sumFont_(52, true);
     var dateW = ctx.measureText(dateLabel).width;
-    if (!SUM_PUBLIC[ev.status]) {
+    if (!canShowSummaryDetails_(ev)) {
       // 仮押さえ等: 日付と？？？だけ (タイトル・会場・時間・ハッシュタグは出さない)
       ctx.fillStyle = DIM;
       ctx.fillText(dateLabel, 72, y);
       ctx.font = sumFont_(25, true);
-      ctx.fillText(DOW[s.getDay()], 72 + dateW + 16, y + 24);
+      ctx.fillText(DOW[s.getUTCDay()], 72 + dateW + 16, y + 24);
       ctx.font = sumFont_(50, true); ctx.fillStyle = SUB;
       ctx.fillText('？？？', TITLE_X, y + 2);
       ctx.font = sumFont_(24, false); ctx.fillStyle = DIM;
@@ -2322,7 +2439,7 @@ function drawSummaryCanvas_(rows) {
     ctx.fillStyle = INK;
     ctx.fillText(dateLabel, 72, y);
     ctx.font = sumFont_(25, true); ctx.fillStyle = DEEP;
-    ctx.fillText(DOW[s.getDay()], 72 + dateW + 16, y + 24);
+    ctx.fillText(DOW[s.getUTCDay()], 72 + dateW + 16, y + 24);
     var fit = sumFitTitle_(ctx, ev.title || '', W - TITLE_X - 64);
     ctx.font = sumFont_(fit.size, true); ctx.fillStyle = INK;
     var ty = y;
@@ -2346,25 +2463,55 @@ function drawSummaryCanvas_(rows) {
   ctx.strokeStyle = LINE; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(72, y + 6); ctx.lineTo(W - 72, y + 6); ctx.stroke();
 }
+function canExportSummary_(rows) {
+  return summaryIsOpen_() && ALL_EVENTS_STATE === 'ready' && rows.length > 0;
+}
+function summaryExportIsCurrent_(revision) {
+  return revision === SUMMARY_REVISION && summaryIsOpen_() && ALL_EVENTS_STATE === 'ready';
+}
 function renderSummary() {
+  SUMMARY_REVISION++;
+  SUMMARY_SHARE = null;
+  var range = summaryRange_();
   var rows = summaryRows_();
-  drawSummaryCanvas_(rows);
-  $('sumText').value = buildSummaryText_(rows);
+  var canExport = canExportSummary_(rows);
+  var hasPreview = !!range && rows.length > 0;
+  // 行数が増えても、告知画像の下端で予定が切れないようにする。
+  var height = Math.max(1350, 340 + rows.length * 220);
+  if ($('sumCanvas').height !== height) $('sumCanvas').height = height;
+  if (hasPreview) drawSummaryCanvas_(rows);
+  else if ($('sumCanvas').getContext) $('sumCanvas').getContext('2d').clearRect(0, 0, 1080, height);
+  // 最新確認前の手動コピーを避け、プレビューは画像に限定する。
+  $('sumText').value = canExport ? buildSummaryText_(rows) : '';
+  $('sumCanvas').hidden = !hasPreview;
+  $('sumCanvas').style.display = hasPreview ? 'block' : 'none';
+  $('sumRetry').hidden = ALL_EVENTS_STATE !== 'error';
+  $('sumDlg').querySelectorAll('[data-summary-export]').forEach(function(button) { button.disabled = !canExport; });
+  syncSummaryShareButton_(canExport);
   sumShareStatus_('');
-  var pub = rows.filter(function(ev) { return SUM_PUBLIC[ev.status]; }).length;
-  var note = '全' + rows.length + '件（詳細表示 ' + pub + '件／？？？ ' + (rows.length - pub) + '件）';
-  if (!ALL_EVENTS) note += ' ※全件データ読み込み前のため、表示中ページのデータで生成しています';
-  $('sumCount').textContent = note;
-  var fn = sumFlyerTargets_().length;
-  $('sumFlyerNote').textContent = fn ? '公開イベントのフライヤー ' + fn + '枚（まとめ画像と合わせて全' + (fn + 1) + '枚）' : '期間内にフライヤー登録済みの公開イベントはありません';
+
+  var pub = rows.filter(canShowSummaryDetails_).length;
+  var counts = '全' + rows.length + '件（詳細表示 ' + pub + '件／？？？ ' + (rows.length - pub) + '件）';
+  var notes = [];
+  if (ALL_EVENTS_STATE === 'loading') notes.push('最新の予定を取得中…' + (hasPreview ? '（保存済みのプレビュー）' : ''));
+  if (ALL_EVENTS_STATE === 'error') notes.push('最新の予定を確認できません。再取得してください。');
+  if (!range) notes.push('開始月と終了月を確認してください。');
+  else if (ALL_EVENTS_STATE === 'ready') notes.push(rows.length ? counts : '選択した期間に出演予定はありません。');
+  $('sumCount').textContent = notes.join(' ');
+  var fn = canExport ? sumFlyerTargets_().length : 0;
+  $('sumFlyerNote').textContent = !canExport ? '' : (fn ? '公開イベントのフライヤー ' + fn + '枚（まとめ画像と合わせて全' + (fn + 1) + '枚）' : '期間内にフライヤー登録済みの公開イベントはありません');
 }
 function sumFileName_() {
   return 'schedule_' + $('sumFrom').value.replace('-', '') + '_' + $('sumTo').value.replace('-', '') + '.png';
 }
 function downloadSummary() {
+  if (!canExportSummary_(summaryRows_())) return;
   var cv = $('sumCanvas');
+  var revision = SUMMARY_REVISION, filename = sumFileName_();
   if (cv.toBlob) {
-    cv.toBlob(function(b) { if (b) downloadFile(new File([b], sumFileName_(), { type: 'image/png' })); }, 'image/png');
+    cv.toBlob(function(b) {
+      if (b && summaryExportIsCurrent_(revision)) downloadFile(new File([b], filename, { type: 'image/png' }));
+    }, 'image/png');
   } else {
     var a = document.createElement('a');
     a.href = cv.toDataURL('image/png'); a.download = sumFileName_();
@@ -2372,20 +2519,28 @@ function downloadSummary() {
   }
   if (sumIncludeFlyers_()) {
     sumFetchFlyers_(function(res) {
-      if (!res.total) return;
+      if (!res.total || !summaryExportIsCurrent_(revision)) return;
       sumDownloadFiles_(res.files);
       sumAppendStatus_(sumFlyerResultNote_(res, 'ダウンロード'));
     });
   }
 }
 function copySummaryText() {
+  if (!canExportSummary_(summaryRows_())) return;
   var ta = $('sumText');
-  var done = function() { toast('本文をコピーしました'); };
+  var revision = SUMMARY_REVISION;
+  function done() { if (summaryExportIsCurrent_(revision)) toast('本文をコピーしました'); }
+  function fallback() {
+    if (!summaryExportIsCurrent_(revision)) return;
+    ta.select();
+    var copied = false;
+    try { copied = document.execCommand('copy'); } catch (err) {}
+    if (copied) done();
+    else sumShareStatus_('自動コピーできませんでした。選択された本文を手動でコピーしてください。');
+  }
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(ta.value).then(done).catch(function() {
-      ta.select(); document.execCommand('copy'); done();
-    });
-  } else { ta.select(); document.execCommand('copy'); done(); }
+    navigator.clipboard.writeText(ta.value).then(done).catch(fallback);
+  } else fallback();
 }
 function sumShareStatus_(msg) {
   var el = $('sumShareStatus');
@@ -2414,13 +2569,15 @@ function sumIncludeFlyers_() {
 // 期間内の公開行（公開済み・正式決定）のフライヤーだけを日時順に集める。仮押さえ行は絶対に含めない
 function sumFlyerTargets_() {
   var out = [];
+  var nextByDay = Object.create(null);
   summaryRows_().forEach(function(ev) {
-    if (!SUM_PUBLIC[ev.status]) return;
-    var s = new Date(ev.start);
+    if (!canShowSummaryDetails_(ev)) return;
+    var s = summaryTokyoClock_(summaryEventTimestamp_(ev.start));
     if (isNaN(s.getTime())) return;
-    var ds = s.getFullYear() + sumPad_(s.getMonth() + 1) + sumPad_(s.getDate());
-    flyerIdsClient(ev).forEach(function(fid, i) {
-      out.push({ fid: fid, base: 'flyer_' + ds + '_' + (i + 1) });
+    var ds = s.getUTCFullYear() + sumPad_(s.getUTCMonth() + 1) + sumPad_(s.getUTCDate());
+    flyerIdsClient(ev).forEach(function(fid) {
+      nextByDay[ds] = (nextByDay[ds] || 0) + 1;
+      out.push({ fid: fid, base: 'flyer_' + ds + '_' + nextByDay[ds] });
     });
   });
   return out;
@@ -2458,8 +2615,8 @@ function sumFetchFlyer_(t, cb) {
   } catch (e) { viaApi(); }
 }
 // 全フライヤーを並行取得し、登録順を保った File 配列と成功/失敗件数を返す
-function sumFetchFlyers_(cb) {
-  var targets = sumFlyerTargets_();
+function sumFetchFlyers_(cb, targets) {
+  targets = targets || sumFlyerTargets_();
   if (!targets.length) { cb({ files: [], total: 0, ok: 0 }); return; }
   var slots = new Array(targets.length), done = 0, ok = 0;
   targets.forEach(function(t, i) {
@@ -2480,69 +2637,118 @@ function sumDownloadFiles_(files) {
   // 複数ファイルはブラウザに弾かれないよう少し間隔をあけて順番に落とす
   files.forEach(function(f, i) { setTimeout(function() { downloadFile(f); }, 350 * (i + 1)); });
 }
-function shareSummaryFallback_() {
-  // 共有シートが使えない環境向け: 画像ダウンロード＋本文コピー＋Instagramを開く
-  window.open('https://www.instagram.com/', '_blank', 'noopener');
-  downloadSummary();
-  copySummaryText();
-  sumShareStatus_('この環境では共有シートが使えないため、画像をダウンロードし、本文をコピーして、Instagramを開きました。');
+function syncSummaryShareButton_(canExport) {
+  var button = $('sumNativeShare');
+  var stage = SUMMARY_SHARE && SUMMARY_SHARE.stage;
+  button.disabled = !canExport || stage === 'preparing' || stage === 'sharing';
+  button.textContent = stage === 'ready' ? '共有シートを開く' :
+    (stage === 'preparing' ? '共有を準備中…' : (stage === 'sharing' ? '共有シートを表示中…' : '画像つき共有を準備'));
 }
-function shareSummaryWithImage() {
-  var text = $('sumText').value || '';
+
+function resetSummaryShare_() {
+  SUMMARY_SHARE = null;
+  syncSummaryShareButton_(canExportSummary_(summaryRows_()));
   sumShareStatus_('');
-  if (!(navigator.share && navigator.canShare)) { shareSummaryFallback_(); return; }
-  sumCanvasBlob_(function(blob) {
-    if (!blob) { sumShareStatus_('画像の取得に失敗しました。「画像をダウンロード」をお試しください。'); return; }
-    var file = null;
-    try { file = new File([blob], sumFileName_(), { type: 'image/png' }); } catch (e) { file = null; }
-    if (!file) { shareSummaryFallback_(); return; }
-    var doShare = function(files, flyerRes) {
-      var ok = false;
-      try { ok = navigator.canShare({ files: files }); } catch (e) { ok = false; }
-      if (!ok) {
-        // フライヤー込みで共有できない環境では、まとめ画像だけで共有を試みる
-        if (files.length > 1) { doShare([file], flyerRes); return; }
-        shareSummaryFallback_(); return;
-      }
-      try {
-        navigator.share({ files: files, text: text }).then(function() {
-          var msg = '共有しました。';
-          if (flyerRes && flyerRes.total) {
-            if (files.length > 1 || flyerRes.ok === 0) msg += ' ' + sumFlyerResultNote_(flyerRes, '含めて共有');
-            else msg += '（フライヤーはこの環境では添付できませんでした）';
-          }
-          sumShareStatus_(msg);
-        }).catch(function(err) {
-          // ユーザーのキャンセル（AbortError）等は静かに扱う
-          if (err && err.name !== 'AbortError') sumShareStatus_('共有できませんでした。');
-        });
-      } catch (e) { /* 共有に失敗しても既存の動作は壊さない */ }
-    };
-    if (sumIncludeFlyers_()) {
-      sumShareStatus_('フライヤーを取得しています…');
-      sumFetchFlyers_(function(res) {
-        sumShareStatus_('');
-        doShare([file].concat(res.files), res);
-      });
-    } else {
-      doShare([file], null);
+}
+
+function canShareSummaryPayload_(payload) {
+  try { return navigator.canShare(payload); } catch (err) { return false; }
+}
+
+function shareSummaryWithImage() {
+  if (!canExportSummary_(summaryRows_())) return;
+  var manual = '「画像をダウンロード」と「本文をコピー」をお使いください。';
+  if (!(navigator.share && navigator.canShare)) {
+    sumShareStatus_('このブラウザではファイルの共有シートを利用できません。' + manual);
+    return;
+  }
+  function isCurrent(prep) {
+    return SUMMARY_SHARE === prep && summaryExportIsCurrent_(prep.revision);
+  }
+
+  var current = SUMMARY_SHARE;
+  if (current && isCurrent(current)) {
+    if (current.stage !== 'ready') return;
+    current.stage = 'sharing';
+    syncSummaryShareButton_(true);
+    function settle(err) {
+      if (!isCurrent(current)) return;
+      current.stage = 'ready';
+      syncSummaryShareButton_(true);
+      if (!err) sumShareStatus_('共有先に渡しました。投稿の確定は共有先で行ってください。');
+      else if (err.name === 'AbortError') sumShareStatus_('共有を取り消しました。');
+      else sumShareStatus_('共有シートを開けませんでした。再試行するか、' + manual);
     }
-  });
+    // 準備済みのデータで、クリック処理の中で共有シートを開く。
+    // Canvasやネットワークの待ち時間にユーザー操作の許可が切れないようにする。
+    try { navigator.share(current.payload).then(function() { settle(null); }, settle); }
+    catch (err) { settle(err); }
+    return;
+  }
+
+  var prep = { stage: 'preparing', revision: SUMMARY_REVISION, payload: null };
+  var filename = sumFileName_(), text = $('sumText').value;
+  var targets = sumIncludeFlyers_() ? sumFlyerTargets_() : [];
+  SUMMARY_SHARE = prep;
+  syncSummaryShareButton_(true);
+  sumShareStatus_('共有する画像を準備しています…');
+
+  function fail(message) {
+    if (!isCurrent(prep)) return;
+    SUMMARY_SHARE = null;
+    syncSummaryShareButton_(true);
+    sumShareStatus_(message + manual);
+  }
+
+  function ready(file, flyerRes) {
+    if (!isCurrent(prep)) return;
+    var files = [file].concat(flyerRes.files);
+    var payload = { files: files, text: text };
+    var support = '';
+    if (!canShareSummaryPayload_(payload)) {
+      payload = { files: [file], text: text };
+      if (!canShareSummaryPayload_(payload)) {
+        fail('このブラウザではこの画像を共有できません。');
+        return;
+      }
+      support = 'このブラウザでは複数ファイルを共有できないため、まとめ画像のみを用意しました。';
+    } else if (flyerRes.ok < flyerRes.total) {
+      support = 'フライヤー' + flyerRes.total + '枚中' + flyerRes.ok + '枚を用意しました。取得できない分は含まれません。';
+    }
+    prep.payload = payload;
+    prep.stage = 'ready';
+    syncSummaryShareButton_(true);
+    sumShareStatus_(support + '「共有シートを開く」を押してください。');
+  }
+
+  try {
+    sumCanvasBlob_(function(blob) {
+      if (!isCurrent(prep)) return;
+      if (!blob || !blob.size) { fail('画像を生成できませんでした。'); return; }
+      var file;
+      try { file = new File([blob], filename, { type: 'image/png' }); }
+      catch (err) { fail('共有ファイルを作成できませんでした。'); return; }
+      if (!targets.length) { ready(file, { files: [], total: 0, ok: 0 }); return; }
+      sumShareStatus_('フライヤーを取得しています…');
+      sumFetchFlyers_(function(res) { ready(file, res); }, targets);
+    });
+  } catch (err) { fail('画像を生成できませんでした。'); }
 }
 function shareSummaryToX() {
+  if (!canExportSummary_(summaryRows_())) return;
   var text = $('sumText').value || '';
   sumShareStatus_('');
   // 本文のみ入力済みの投稿画面を開く（画像はWebからは添付できない）
   window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(text), '_blank', 'noopener,width=600,height=540');
   // PCでは手動で添付してもらうため、画像もあわせてダウンロードしておく
   downloadSummary();
-  sumShareStatus_('Xの投稿画面を開きました（本文のみ入力済み）。画像もダウンロードしたので、投稿画面で添付してください。');
+  sumShareStatus_('Xの投稿画面を開く操作をしました。表示されない場合はブラウザのポップアップ設定を確認してください。画像は保存後に手動で添付してください。');
 }
 
 (function restoreUi_() {
   try {
     var u = JSON.parse(localStorage.getItem(UI_KEY) || 'null');
-    if (!u) return;
+    if (!u) u = {};
     if (u.pageSize) {
       PAGE_SIZE = u.pageSize;
       var ps = $('pageSizeSel'); if (ps) ps.value = String(PAGE_SIZE);
@@ -2561,8 +2767,8 @@ function shareSummaryToX() {
       sortDir = u.sortDir;
       $('sortBtn').textContent = sortDir[section] === 'desc' ? '日付順：新しい順' : '日付順：古い順';
     }
-    if (u.viewMode) {
-      viewMode = u.viewMode;
+    {
+      if (['card', 'list', 'grid', 'calendar'].indexOf(u.viewMode) >= 0) viewMode = u.viewMode;
       document.querySelectorAll('#views .chip').forEach(function(c) {
         c.classList.toggle('on', c.getAttribute('data-v') === viewMode);
       });
