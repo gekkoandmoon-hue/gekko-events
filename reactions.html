@@ -56,6 +56,9 @@
   .evinfo .t { font-weight: 700; font-size: 14px; }
   .evinfo .d { color: #666; font-size: 12px; margin-top: 2px; }
   .role { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid #191919; color: #191919; background: #FCFCFA; margin: 4px 4px 0 0; }
+  .category { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid #191919; color: #191919; background: #FCFCFA; margin: 4px 4px 0 0; }
+  .category[data-category="同人即売会"] { background: #FFF7E6; border-color: #E3B341; color: #7A4D00; }
+  .category[data-category="クラブ出演"] { background: #EEF6E0; border-color: #A9C97E; color: #3F6212; }
   .genre { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid #5E9C08; color: #5E9C08; background: #F4FBEA; margin: 4px 4px 0 0; }
   .evinfo a { display: inline-block; margin-top: 6px; font-size: 12px; color: #FF2E88; text-decoration: none; font-weight: 700; }
   .msg { text-align: center; color: #888; padding: 40px 0; }
@@ -142,6 +145,17 @@ function tagChips(ev, field, cls) {
   if (!t.length) return '';
   return '<div>' + t.map(function (x) { return '<span class="' + cls + '">' + esc(x) + '</span>'; }).join('') + '</div>';
 }
+function eventCategory(ev) {
+  var raw = String((ev && (ev.category || ev.eventCategory)) || '').trim();
+  if (raw === 'クラブ出演' || raw === '同人即売会') return raw;
+  var title = String((ev && ev.title) || '');
+  if (title.indexOf('M3') >= 0 || title.indexOf('Ｍ３') >= 0) return '同人即売会';
+  return 'クラブ出演';
+}
+function categoryChip(ev) {
+  var c = eventCategory(ev);
+  return '<div><span class="category" data-category="' + esc(c) + '">' + esc(c) + '</span></div>';
+}
 function roleChips(ev) { return tagChips(ev, 'tags', 'role'); }
 function genreChips(ev) { return tagChips(ev, 'genres', 'genre'); }
 function apiGet(params) {
@@ -194,6 +208,7 @@ function render() {
     return '<div class="card" data-url="' + esc(it.url) + '"><div class="embed" id="emb' + i + '"><a class="plink" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.url) + '</a></div>' +
       '<div class="evinfo"><div class="t">' + esc(it.ev.title) + '</div>' +
       '<div class="d">' + esc(it.ev.startText || '') + (it.ev.venue ? ' / ' + esc(it.ev.venue) : '') + '</div>' +
+      categoryChip(it.ev) +
       roleChips(it.ev) +
       genreChips(it.ev) +
       '<div class="src">カードを押すと元のポストが開きます</div>' +
@@ -288,7 +303,7 @@ function rebuild() {
   ITEMS = ALL_ITEMS.filter(function (it) {
     if (EVENT_ID && it.ev.id !== EVENT_ID) return false;
     if (!q) return true;
-    var hay = (it.ev.title + ' ' + (it.ev.venue || '') + ' ' + (it.ev.startText || '') + ' ' + (it.ev.tags || '') + ' ' + (it.ev.genres || '')).toLowerCase();
+    var hay = (it.ev.title + ' ' + (it.ev.venue || '') + ' ' + (it.ev.startText || '') + ' ' + (it.ev.tags || '') + ' ' + (it.ev.genres || '') + ' ' + eventCategory(it.ev)).toLowerCase();
     return hay.indexOf(q) >= 0;
   });
   if (SORT === 'random') shuffleArr(ITEMS);

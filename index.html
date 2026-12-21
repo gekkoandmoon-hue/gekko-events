@@ -170,6 +170,9 @@
   .gitem .glabel { font-size:11px; color:var(--muted); margin:4px 0 2px; }
   .miss { display:inline-block; font-size:10px; font-weight:700; padding:2px 8px; border-radius:var(--radius); border:1px solid #C0392B; color:#C0392B; margin-right:4px; }
   .role { display:inline-block; font-size:10px; font-weight:700; padding:2px 8px; border-radius:var(--radius); border:1px solid var(--ink); color:var(--ink); background:var(--paper); margin-right:4px; }
+  .category { display:inline-block; font-size:10px; font-weight:700; padding:2px 8px; border-radius:var(--radius); border:1px solid var(--ink); color:var(--ink); background:var(--surface); margin-right:4px; }
+  .category[data-category="同人即売会"] { background:#FFF7E6; border-color:#E3B341; color:#7A4D00; }
+  .category[data-category="クラブ出演"] { background:#EEF6E0; border-color:#A9C97E; color:#3F6212; }
   .genre { display:inline-block; font-size:10px; font-weight:700; padding:2px 8px; border-radius:var(--radius); border:1px solid var(--accent-dark); color:var(--accent-dark); background:var(--accent-pale); margin-right:4px; }
   .rolechk { display:inline-flex; align-items:center; gap:4px; font-size:13px; margin:2px 10px 2px 0; }
   .calnav { display:flex; flex-direction:column; gap:8px; align-items:flex-start; margin-bottom:12px; }
@@ -196,6 +199,7 @@
   .cardhead:has(> img.banner) .tapnote { color:rgba(255,255,255,.65); }
   .cardhead:has(> img.banner) .role { background:rgba(0,0,0,.45); color:#FFFFFF; border-color:rgba(255,255,255,.75); }
   .cardhead:has(> img.banner) .genre { background:rgba(0,0,0,.45); color:#D8F3A5; border-color:var(--accent); }
+  .cardhead:has(> img.banner) .category { background:rgba(0,0,0,.45); color:#FFFFFF; border-color:rgba(255,255,255,.75); }
   .cardhead:has(> img.banner) .badge.b-conf { background:rgba(0,0,0,.45); color:#FFFFFF; border-color:#FFFFFF; }
   .cardhead:has(> img.banner) .badge.b-hold { background:rgba(0,0,0,.45); color:rgba(255,255,255,.85); border-color:rgba(255,255,255,.7); }
 
@@ -267,7 +271,7 @@
 </style>
 </head>
 <body>
-<header class="appheader"><h1>出演イベント登録<span class="appver">v2026.1212.2</span></h1><div class="hbtns"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button class="accent" onclick="openSummary()">まとめ告知</button><button onclick="doForceRefresh()">強制更新</button><button onclick="doResetPassword()">パスワード再入力</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
+<header class="appheader"><h1>出演イベント登録<span class="appver">v2026.1221.1</span></h1><div class="hbtns"><a class="btn" href="reactions.html" style="font-weight:700;">みんなの反応</a><button class="accent" onclick="openSummary()">まとめ告知</button><button onclick="doForceRefresh()">強制更新</button><button onclick="doResetPassword()">パスワード再入力</button><button onclick="doTestDiscord()">Discord接続テスト</button></div></header>
 <main>
  <div class="toolbar">
   <input id="searchBox" type="search" placeholder="検索：年・年月日・イベント名・会場・ハッシュタグ">
@@ -288,6 +292,11 @@
       <option value="仮押さえ">仮押さえ</option>
       <option value="正式決定">正式決定</option>
       <option value="公開済み">公開済み</option>
+    </select>
+    <select id="categorySel" class="fsel" aria-label="カテゴリーで絞り込み">
+      <option value="">カテゴリー：すべて</option>
+      <option value="クラブ出演">クラブ出演</option>
+      <option value="同人即売会">同人即売会</option>
     </select>
     <select id="roleSel" class="fsel" aria-label="役割タグで絞り込み">
       <option value="">役割：すべて</option>
@@ -334,6 +343,11 @@
       <option>仮押さえ</option>
       <option>正式決定</option>
       <option>公開済み</option>
+    </select>
+    <label>カテゴリー</label>
+    <select id="fCategory">
+      <option>クラブ出演</option>
+      <option>同人即売会</option>
     </select>
     <label>開始日時</label>
     <button type="button" class="dtbtn" id="dStartBtn">タップして選択</button>
@@ -547,7 +561,7 @@ function snapSavePage_(key, val) {
 function saveUi_() {
   try {
     localStorage.setItem(UI_KEY, JSON.stringify({
-      section: section, filter: filter, missingFilter: missingFilter, roleFilter: roleFilter, genreFilter: genreFilter, viewMode: viewMode,
+      section: section, filter: filter, categoryFilter: categoryFilter, missingFilter: missingFilter, roleFilter: roleFilter, genreFilter: genreFilter, viewMode: viewMode,
       sortDir: sortDir, pageSize: PAGE_SIZE, pageNum: PAGE_NUM
     }));
   } catch (e) {}
@@ -571,6 +585,22 @@ function roleChips(ev) {
   var t = parseTags(ev.tags);
   if (!t.length) return '';
   return '<div style="margin-top:4px;">' + t.map(function(x) { return '<span class="role" data-role="' + esc(x) + '">' + esc(x) + '</span>'; }).join('') + '</div>';
+}
+var categoryFilter = '';  // '' | クラブ出演 | 同人即売会
+var CATEGORY_OPTIONS = ['クラブ出演', '同人即売会'];
+// カテゴリーは tags（役割）/ genres（ジャンル）と混ぜない独立項目 category。
+// GAS側が未対応の間も表示・絞り込みできるよう、未設定時はタイトルにM3を含むものだけ
+// 同人即売会として扱い、それ以外はクラブ出演を既定とする（推測で他を付け替えない）。
+function eventCategory(ev) {
+  var raw = String((ev && (ev.category || ev.eventCategory)) || '').trim();
+  if (CATEGORY_OPTIONS.indexOf(raw) >= 0) return raw;
+  var title = String((ev && ev.title) || '');
+  if (title.indexOf('M3') >= 0 || title.indexOf('Ｍ３') >= 0) return '同人即売会';
+  return 'クラブ出演';
+}
+function categoryChip(ev) {
+  var c = eventCategory(ev);
+  return '<span class="category" data-category="' + esc(c) + '">' + esc(c) + '</span>';
 }
 var genreFilter = '';  // '' | 使用中ジャンルのいずれか
 var GENRE_STARTERS = ['アニソン', 'アニリミ', 'オールジャンル', 'Techno', 'Drum&Bass'];
@@ -784,7 +814,7 @@ function load(append) {
     if (!keepData) { invalidateAllEvents_(); PAGE_CACHE = {}; }
   }
   // v20: 初期表示は doGet が埋め込んだ先頭ページを使い、サーバー往復なしで即表示する
-  if (!append && window.INITIAL_PAGE && section === 'upcoming' && !filter && !searchText && !missingFilter && !roleFilter && !genreFilter && viewMode === 'card' && sortDir.upcoming === 'asc') {
+  if (!append && window.INITIAL_PAGE && section === 'upcoming' && !filter && !searchText && !missingFilter && !categoryFilter && !roleFilter && !genreFilter && viewMode === 'card' && sortDir.upcoming === 'asc') {
     var res0 = window.INITIAL_PAGE;
     window.INITIAL_PAGE = null;
     EVENTS = res0.events || [];
@@ -893,7 +923,7 @@ function goPage(n) {
   fetchPage_(PAGE_NUM);
 }
 function clientTotal_() {
-  if (missingFilter || searchText || roleFilter || genreFilter) return clientItems().length;
+  if (missingFilter || searchText || categoryFilter || roleFilter || genreFilter) return clientItems().length;
   return TOTAL_COUNT;
 }
 function pagerHtml(total) {
@@ -905,7 +935,7 @@ function pagerHtml(total) {
     '<button onclick="goPage(' + (PAGE_NUM + 1) + ')"' + (PAGE_NUM >= pages ? ' disabled' : '') + '>次へ →</button></div>';
 }
 
-function needsAll() { return viewMode === 'calendar' || !!missingFilter || !!searchText || !!roleFilter || !!genreFilter; }
+function needsAll() { return viewMode === 'calendar' || !!missingFilter || !!searchText || !!categoryFilter || !!roleFilter || !!genreFilter; }
 
 function summaryIsOpen_() {
   return $('sumDlg').open;
@@ -1001,7 +1031,7 @@ function searchHaystack(ev) {
     var y = d.getFullYear(), m = pad2(d.getMonth() + 1), dd = pad2(d.getDate());
     dateParts = y + '-' + m + '-' + dd + ' ' + y + '-' + m + ' ' + y + ' ' + y + '/' + m + '/' + dd;
   }
-  return ((ev.title || '') + ' ' + (ev.venue || '') + ' ' + (ev.hashtags || '') + ' ' + (ev.tags || '') + ' ' + (ev.genres || '') + ' ' + (ev.startText || '') + ' ' + dateParts).toLowerCase();
+  return ((ev.title || '') + ' ' + (ev.venue || '') + ' ' + (ev.hashtags || '') + ' ' + (ev.tags || '') + ' ' + (ev.genres || '') + ' ' + eventCategory(ev) + ' ' + (ev.startText || '') + ' ' + dateParts).toLowerCase();
 }
 function clientItems() {
   var nowMs = new Date().getTime();
@@ -1019,6 +1049,7 @@ function clientItems() {
       var past = !isNaN(t) && t < nowMs;
       if (section === 'past' ? !past : past) return false;
     }
+    if (categoryFilter && eventCategory(ev) !== categoryFilter) return false;
     if (roleFilter && parseTags(ev.tags).indexOf(roleFilter) < 0) return false;
     if (genreFilter && parseTags(ev.genres).indexOf(genreFilter) < 0) return false;
     if (missingFilter === 'any') return missingOf(ev).length > 0;
@@ -1198,7 +1229,7 @@ function cardHtml(ev) {
   return '<div class="card' + (OPEN_IDS[ev.id] ? ' open' : '') + '" data-eid="' + ev.id + '">' +
     '<div class="cardhead" onclick="toggleCard(this)">' +
       (banner ? '<img class="flyer banner" src="' + imgUrl(banner, 480) + '" data-fid="' + banner + '" loading="lazy" decoding="async" alt="">' : '') +
-      '<div style="margin-top:8px;">' + badge(ev.status) + '</div>' +
+      '<div style="margin-top:8px;">' + badge(ev.status) + categoryChip(ev) + '</div>' +
       '<div class="title">' + esc(ev.title || '？？？') + '</div>' +
       '<div class="meta">' + esc(ev.startText) + (ev.endText ? ' 〜 ' + esc(ev.endText) : '') + '</div>' +
       '<div class="meta">' + esc(ev.venue || '') + '</div>' +
@@ -1214,7 +1245,7 @@ function cardHtml(ev) {
 function listRowHtml(ev) {
   return '<div class="lrow' + (OPEN_IDS[ev.id] ? ' open' : '') + '" data-eid="' + ev.id + '">' +
     '<div class="lrowmain" onclick="toggleDetail(this.parentNode)">' +
-    '<div style="min-width:118px;"><div class="lmeta">' + esc(ev.startText || '') + '</div><div>' + badge(ev.status) + '</div></div>' +
+    '<div style="min-width:118px;"><div class="lmeta">' + esc(ev.startText || '') + '</div><div>' + badge(ev.status) + categoryChip(ev) + '</div></div>' +
     '<div style="flex:1;min-width:0;"><div class="ltitle">' + esc(ev.title || '？？？') + '</div>' +
     '<div class="lmeta">' + esc(ev.venue || '') + '</div>' + roleChips(ev) + genreChips(ev) + missTags(ev) +
     '<div class="tapnote">タップで詳細</div></div>' +
@@ -1228,7 +1259,7 @@ function gridHtml(ev) {
     (img ? '<img class="flyer" src="' + imgUrl(img, 400) + '" data-fid="' + img + '" loading="lazy" decoding="async" alt="">' : '<div class="noimg">画像なし</div>') +
     '<div class="tbody"><div class="meta">' + esc(ev.startText || '') + '</div>' +
     '<div class="title">' + esc(ev.title || '？？？') + '</div>' +
-    '<div class="meta">' + esc(ev.venue || '') + '</div>' + roleChips(ev) + genreChips(ev) + missTags(ev) +
+    '<div class="meta">' + esc(ev.venue || '') + '</div><div style="margin-top:4px;">' + categoryChip(ev) + '</div>' + roleChips(ev) + genreChips(ev) + missTags(ev) +
     '<div class="tapnote">タップで詳細</div>' +
     '<div class="row"><button class="accent" onclick="event.stopPropagation();openEdit(\'' + ev.id + '\')">編集</button></div></div></div>' +
     '<div class="tdetail">' + (OPEN_IDS[ev.id] ? detailInner(ev) : '') + '</div></div>';
@@ -1241,7 +1272,7 @@ function render() {
   var el = $('list');
   if (viewMode === 'calendar') { LAST_RENDER_KEY = null; window._renderToken = (window._renderToken || 0) + 1; renderCalendar(); hydrateImages(el); return; }
   var items, total, hasMore;
-  if (missingFilter || searchText || roleFilter || genreFilter) {
+  if (missingFilter || searchText || categoryFilter || roleFilter || genreFilter) {
     var all = clientItems();
     total = all.length;
     items = all.slice((PAGE_NUM - 1) * PAGE_SIZE, PAGE_NUM * PAGE_SIZE);
@@ -1249,13 +1280,13 @@ function render() {
   } else {
     items = EVENTS; total = TOTAL_COUNT; hasMore = HAS_MORE;
   }
-  var renderKey = JSON.stringify([viewMode, section, filter, searchText, missingFilter, roleFilter, genreFilter,
+  var renderKey = JSON.stringify([viewMode, section, filter, searchText, missingFilter, categoryFilter, roleFilter, genreFilter,
     PAGE_NUM, PAGE_SIZE, total, items, items.map(function(ev) { return !!OPEN_IDS[ev.id]; })]);
   if (LAST_RENDER_KEY === renderKey && el.querySelector('.pagerwrap') && window._pendingScrollY == null) return;
   LAST_RENDER_KEY = renderKey;
   if (!items.length) {
     window._renderToken = (window._renderToken || 0) + 1;
-    el.innerHTML = '<p class="note">' + ((missingFilter || searchText)
+    el.innerHTML = '<p class="note">' + ((missingFilter || searchText || categoryFilter || roleFilter || genreFilter)
       ? '条件に合うイベントはありません。'
       : (section === 'past'
         ? '開催済みのイベントはまだありません。'
@@ -1295,6 +1326,9 @@ function renderCalendar() {
   var byDay = {};
   (ALL_EVENTS || []).forEach(function(ev) {
     if (filter && ev.status !== filter) return;
+    if (categoryFilter && eventCategory(ev) !== categoryFilter) return;
+    if (roleFilter && parseTags(ev.tags).indexOf(roleFilter) < 0) return;
+    if (genreFilter && parseTags(ev.genres).indexOf(genreFilter) < 0) return;
     var d = new Date(ev.start);
     if (isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== mo) return;
     (byDay[d.getDate()] = byDay[d.getDate()] || []).push(ev);
@@ -1441,6 +1475,7 @@ $('views').addEventListener('click', function(e) {
   load(false, true);
 });
 $('missingSel').addEventListener('change', function() { missingFilter = this.value; window._resetScroll = true; load(false, true); });
+$('categorySel').addEventListener('change', function() { categoryFilter = this.value; window._resetScroll = true; load(false, true); });
 $('roleSel').addEventListener('change', function() { roleFilter = this.value; window._resetScroll = true; load(false, true); });
 $('genreSel').addEventListener('change', function() { genreFilter = this.value; window._resetScroll = true; load(false, true); });
 (function() {
@@ -1471,6 +1506,7 @@ function openForm(ev) {
   $('fId').value = ev ? ev.id : '';
   $('fTitle').value = ev ? (ev.title || '') : '';
   $('fStatus').value = ev ? ev.status : '仮押さえ';
+  $('fCategory').value = ev ? eventCategory(ev) : 'クラブ出演';
   if (window._pickersReady) {
     closeAllPanels();
     setPicker('start', ev ? ev.start : '');
@@ -2045,6 +2081,7 @@ $('saveBtn').onclick = function() {
     var payload = {
       title: $('fTitle').value.trim(),
       status: $('fStatus').value,
+      category: $('fCategory').value,
       start: $('fStart').value,
       end: $('fEnd').value,
       venue: $('fVenue').value.trim(),
@@ -2761,6 +2798,7 @@ function shareSummaryToX() {
     }
     if (typeof u.filter === 'string') { filter = u.filter; $('statusSel').value = filter; }
     if (typeof u.missingFilter === 'string') { missingFilter = u.missingFilter; $('missingSel').value = missingFilter; }
+    if (typeof u.categoryFilter === 'string' && (u.categoryFilter === '' || CATEGORY_OPTIONS.indexOf(u.categoryFilter) >= 0)) { categoryFilter = u.categoryFilter; var cs = $('categorySel'); if (cs) cs.value = categoryFilter; }
     if (typeof u.roleFilter === 'string') { roleFilter = u.roleFilter; var rs = $('roleSel'); if (rs) rs.value = roleFilter; }
     if (typeof u.genreFilter === 'string') { genreFilter = u.genreFilter; }
     if (u.sortDir) {
