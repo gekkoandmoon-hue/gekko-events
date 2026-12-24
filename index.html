@@ -1079,7 +1079,7 @@ function actionRow(ev) {
       ? '<button class="done" disabled>Blogger追記済み</button>'
       : '<button class="sync-btn" onclick="doSyncBlogger(\'' + ev.id + '\')">Bloggerに追記</button>') +
     '<button class="btn-x" onclick="shareX(\'' + ev.id + '\')">Xに共有</button>' +
-    '<button class="btn-ig" onclick="shareInstagram(\'' + ev.id + '\')">Instagramに共有</button>' +
+    '<button class="btn-ig" onpointerdown="prefetchShareOne(\'' + ev.id + '\')" onclick="shareInstagram(\'' + ev.id + '\')">Instagramに共有</button>' +
     (ev.pageUrl ? '<a class="btn link-btn" href="' + esc(ev.pageUrl) + '" target="_blank" rel="noopener">イベントページ</a>' : '') +
   '</div>';
 }
@@ -1425,6 +1425,15 @@ function fetchDetailImage_(fid, callback) {
 
 // 共有用に画像を先読みしておく (クリック直後にクリップボードへ書けるように)
 var SHARE_CACHE = {};
+function prefetchShareOne(id) {
+  if (SHARE_CACHE[id]) return;
+  var ev = EVENTS.concat(ALL_EVENTS || []).filter(function(e){ return e.id === id; })[0];
+  if (!ev) return;
+  SHARE_CACHE[id] = { loading: true };
+  fetchShareFile(ev, function(f) {
+    if (f) SHARE_CACHE[id] = { file: f, pngBlob: null }; else delete SHARE_CACHE[id];
+  });
+}
 function prefetchShare() {
   LAST_PAGE.forEach(function(ev) {
     var imgId = ev.flyerFileId || ev.thumbFileId;
@@ -2293,25 +2302,27 @@ function shareInstagram(id) {
   var ev = EVENTS.concat(ALL_EVENTS || []).filter(function(e){ return e.id === id; })[0];
   if (!ev) return;
   var text = shareText(ev);
-  var copied = false;
-  var copyDone = (navigator.clipboard && navigator.clipboard.writeText)
-    ? navigator.clipboard.writeText(text).then(function() { copied = true; }).catch(function() {})
-    : Promise.resolve();
-  copyDone.then(function() {
-    var cached = SHARE_CACHE[id];
-    var startShare = function(file) {
-      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-        // 画像つきで共有シートを開く (Instagramを選ぶと投稿/ストーリーズが選べる)
-        if (copied) toast('文面はコピー済みです。Instagramで貼り付けてください');
-        navigator.share({ files: [file] }).catch(function(){});
-      } else {
-        if (file) downloadFile(file);
-        window.open('https://www.instagram.com/', '_blank');
-        toast('画像をダウンロードしました。Instagramアプリから投稿してください' + (copied ? '（文面はコピー済み）' : ''));
-      }
-    };
-    if (cached && cached.file) startShare(cached.file); else fetchShareFile(ev, startShare);
-  });
+  var cached = SHARE_CACHE[id];
+  var file = cached && cached.file ? cached.file : null;
+  if (!file) {
+    // iOSは非同期処理の後だと共有シートを開けないため、画像を用意して再タップしてもらう
+    toast('フライヤーを準備中…数秒後にもう一度押してね');
+    fetchShareFile(ev, function(f) {
+      if (f) { SHARE_CACHE[id] = { file: f, pngBlob: null }; toast('準備できたよ。もう一度「Instagramに共有」を押してね'); }
+      else toast('フライヤーの取得に失敗しました');
+    });
+    return;
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(function(){});
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    toast('文面はコピー済みです。Instagramで貼り付けてください');
+    navigator.share({ files: [file] }).catch(function(e) {
+      if (e && e.name !== 'AbortError') toast('共有シートを開けませんでした。もう一度押してみてね');
+    });
+  } else {
+    downloadFile(file);
+    toast('このブラウザでは共有シートが使えないため、画像をダウンロードしました。文面はコピー済みです');
+  }
 }
 
 // ---------- まとめ告知ジェネレータ ----------
