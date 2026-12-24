@@ -488,6 +488,7 @@ var METHOD_MAP_ = {
   setMediaUrls: function (a) { return apiCall_('setMediaUrls', { id: a[0], text: a[1] }); },
   getPostMedia: function (a) { return apiCall_('postMedia', { url: a[0] }); },
   getListImage: function (a) { return apiCall_('image', { id: a[0] }); },
+  getImageData: function (a) { return apiCall_('image', { id: a[0] }); },
   addFlyerImage: function (a) { return apiCall_('addFlyerImage', { id: a[0], file: a[1] }); },
   removeFlyerImage: function (a) { return apiCall_('removeFlyerImage', { id: a[0], fileId: a[1] }); },
   removeThumbImage: function (a) { return apiCall_('removeThumbImage', { id: a[0] }); },
