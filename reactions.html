@@ -158,9 +158,50 @@ function categoryChip(ev) {
 }
 function roleChips(ev) { return tagChips(ev, 'tags', 'role'); }
 function genreChips(ev) { return tagChips(ev, 'genres', 'genre'); }
+function fetchPostMediaFallback_(user, id) {
+  function fromFx() {
+    return fetch('https://api.fxtwitter.com/status/' + id).then(function (r) {
+      if (!r.ok) throw new Error('fx ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      var t = j && j.tweet;
+      if (!t) throw new Error('fx empty');
+      var media = t.media || {};
+      var photos = (media.photos || []).map(function (p) { return p.url; }).filter(Boolean);
+      var video = null, poster = '';
+      (media.videos || []).forEach(function (v) {
+        if (!video && v.url) { video = v.url; poster = v.thumbnail_url || ''; }
+      });
+      if (!photos.length && !video) throw new Error('fx no media');
+      return { kind: 'x', photos: photos, video: video, poster: poster,
+               text: t.text || '', userName: (t.author && t.author.name) || '',
+               userScreen: (t.author && t.author.screen_name) || user };
+    });
+  }
+  function fromVx() {
+    return fetch('https://api.vxtwitter.com/' + encodeURIComponent(user) + '/status/' + id).then(function (r) {
+      if (!r.ok) throw new Error('vx ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      var urls = (j && j.media_extended || []).map(function (p) { return p.url; }).filter(Boolean);
+      var photos = urls.filter(function (u) { return !/\.mp4($|\?)/.test(u); });
+      var video = urls.filter(function (u) { return /\.mp4($|\?)/.test(u); })[0] || null;
+      if (!photos.length && !video) throw new Error('vx no media');
+      return { kind: 'x', photos: photos, video: video, poster: photos[0] || '',
+               text: (j && j.text) || '', userName: (j && j.user_name) || '',
+               userScreen: (j && j.user_screen_name) || user };
+    });
+  }
+  return fromFx().catch(fromVx).catch(function () { return null; });
+}
 function apiGet(params) {
   var qs = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
-  return fetch(API_BASE + '?' + qs).then(function (r) { return r.json(); });
+  return fetch(API_BASE + '?' + qs).then(function (r) { return r.json(); }).then(function (j) {
+    if (params.action !== 'postMedia') return j;
+    var m = String(params.url || '').match(/(?:x\.com|twitter\.com)\/([^\/]+)\/status\/(\d+)/);
+    if (!m || (j && ((j.photos && j.photos.length) || j.video))) return j;
+    return fetchPostMediaFallback_(m[1], m[2]).then(function (fb) { return fb || j; });
+  });
 }
 function shuffleArr(a) {
   for (var i = a.length - 1; i > 0; i--) {
